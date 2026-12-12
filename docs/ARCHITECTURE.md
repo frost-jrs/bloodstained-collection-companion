@@ -1,0 +1,59 @@
+# 扩展接口
+
+## 数据流
+
+`FileSaveProvider → readBloodstainedSave → buildSnapshot(save,catalog) → CollectionTracker → localhost HTTP/SSE → UI`
+
+解析器只处理字节和结构，游戏适配器解释字段，收藏层合并证据，provider负责来源与读一致性。后续游戏内插件不应直接改网页或复制收藏判定。
+
+## 当前协议
+
+- `GET /api/status`：槽位、当前快照、错误、最后检查时间。
+- `GET /api/status?refresh=1`：强制重新解析当前槽位。
+- `GET /api/status?slot=Story_Slot1`：读取指定槽位，不改变服务选择。
+- `POST /api/select`，JSON `{"slotId":"Story_Slot1"}`：切换槽位。
+- `GET /api/events`：SSE `event: update`，内容与status结构一致，文件变化和解析错误均推送。
+- `GET /api/export?slot=Story_Slot0&format=json` 或 `csv`：导出派生收藏结果，不导出原始存档。
+
+只绑定127.0.0.1，不开放任意文件路径读取接口。文件名严格限定为主线槽位。跨来源请求拒绝，无CORS放行。未来IPC需要独立鉴权和严格schema，不能开放任意脚本执行。
+
+`snapshot.entries` 每项保留稳定的 `id`、显示名、类别、当前数量、收藏状态、证据、范围与`locations`。`nativeCompletionVerified=false`时，不应把`summary.percent`展示为原生收藏率。第三方客户端应忽略未知字段，并显示`warnings`。
+
+## 添加中文目录或获取位置
+
+覆盖文件`entries`使用游戏内部ID。不要用译名作为主键。`locations`可包含：
+
+```json
+{
+  "kind": "enemy-drop|chest|quest|craft|shop|unknown",
+  "enemyId": "稳定的内部敌人ID",
+  "area": "区域显示名",
+  "roomId": "游戏内部房间ID",
+  "position": {"x": 0, "y": 0, "z": 0},
+  "notes": "获取条件与来源"
+}
+```
+
+必须注明坐标系和数据版本。游戏世界坐标、房间局部坐标、地图像素不是同一坐标系；校准前不要将提示坐标直接用于地图绘制。随机模式的位置可能被修改，应提供模式匹配的数据或显示未知。
+
+## 后续游戏内界面
+
+建议将游戏内桥接作为独立、可选模块：
+
+1. 先验证Steam游戏版本/UE4版本及所选注入框架的兼容性；本项目未安装或依赖UE4SS。
+2. 游戏内桥接提供物品获得、存档加载和房间切换事件；尽量通过对象API获取数据，不写死进程内存地址。
+3. 在游戏线程收集快照，通过经过校验的IPC传递给新的provider。桥接断开时显示数据过期，不能回退成全未收集。
+4. 浮窗只消费收藏层输出。内嵌UI与桌面伴随界面共享数据，不共享危险的文件/内存写入能力。
+5. 地图模块消费稳定物品ID→获取条件→房间坐标映射。要区分敌人掉落、一次性宝箱、合成、商店和任务奖励。
+
+这些是接口设计，第一版没有注入器、热键浮窗或游戏内地图Hook，不能声称已经实现。
+
+## 本地物品表与原生统计验证
+
+`scripts/extract-game-catalog.mjs`已支持只读提取本机游戏PAK v8/zlib的`PB_DT_ItemMaster`及中英字符串表，生成`data/local-game/catalog.json`。读取`NotCountAsCompleteness`、`NotListedInArchive`、`IsDLC`原始布尔字段，保留源PAK路径、大小、修改时间和资源校验值；记录`nativeFlagsVerified=true`。服务优先加载该目录，缺少文件时回退开源目录。
+
+物品表标志通过解析验证，与游戏显示百分比的公式验证分开。当前`nativeCompletionVerified=false`。下一步需按角色/模式、DLC、原生类别聚合与历史获得语义分别对照游戏装备/碎片等分母，再允许正式原生统计模式。不能仅因字段解析成功就将总目录比例称为游戏原生收藏率。
+
+## 解析器约束
+
+当前支持UE4 GVAS v2、Bloodstained XOR序列`byte[i] XOR ((i+0x3a)%0xff)`以及本机UE4 4.22.3存档。所有长度、计数、层数与读取范围均设边界；异常时停止当前解析。未知目录ID保留为诊断条目，不删除历史证据。升级解析器时使用合成fixture测试关键语义，并可运行本机存档只读集成测试；私人存档不提交进工程。

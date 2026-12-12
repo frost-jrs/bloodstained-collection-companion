@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#121018">
+    <title>赤痕 · 收藏伴侣</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#collection-content">跳到收藏列表</a>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="应用导航">
+        <a class="brand" href="/" aria-label="赤痕收藏伴侣首页">
+          <span class="brand-sigil" aria-hidden="true">✦</span>
+          <span><strong>赤痕</strong><small>COLLECTION COMPANION</small></span>
+        </a>
+        <div class="sidebar-kicker">YOUR FIELD JOURNAL</div>
+        <nav class="main-nav" aria-label="功能">
+          <button id="collection-tab" class="nav-item active" type="button" aria-current="page"><span aria-hidden="true">◈</span> 收藏图鉴 <span class="nav-count" id="nav-missing">—</span></button>
+          <button id="map-tab" class="nav-item" type="button"><span aria-hidden="true">⌖</span> 探索地图 <span class="soon">后续版本</span></button>
+        </nav>
+        <div class="sidebar-rule"></div>
+        <div class="sidebar-kicker">COLLECTIONS <span>分类概览</span></div>
+        <div id="category-navigation" class="category-navigation" aria-label="按收藏类别筛选"></div>
+        <div class="sidebar-bottom">
+          <div class="local-label"><span class="status-dot"></span> 本地运行 · 只读存档</div>
+          <p>每一块碎片，都有迹可循。</p>
+          <span id="version" class="version">v1.0</span>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div class="breadcrumb">BLOODSTAINED <span>/</span> RITUAL OF THE NIGHT</div>
+          <div id="connection" class="connection" role="status"><span class="status-dot"></span><span id="connection-text">正在连接</span></div>
+        </header>
+
+        <section class="page-heading" aria-labelledby="page-title">
+          <div><div class="eyebrow">A RECORD OF YOUR JOURNEY</div><h1 id="page-title">收藏图鉴<span class="title-period">.</span></h1><p>看清尚未收集的碎片与物品，继续你的城堡之旅。</p></div>
+          <div class="heading-ornament" aria-hidden="true"><span>✦</span></div>
+        </section>
+
+        <section class="save-panel" aria-label="存档选择和同步状态">
+          <div class="save-heading"><div class="save-icon" aria-hidden="true">◇</div><div class="save-select-wrap"><label for="slot-select">当前存档</label><select id="slot-select" aria-describedby="save-sync-hint"><option value="">正在查找存档…</option></select></div><button id="refresh-button" class="icon-button" type="button" title="重新读取存档" aria-label="重新读取存档"><span aria-hidden="true">↻</span></button></div>
+          <div class="save-meta" id="save-meta"><span>等待读取</span></div>
+          <div class="save-footer"><span id="save-sync-hint"><span class="tiny-diamond" aria-hidden="true">◆</span> 游戏内保存后自动更新 · 不读取游戏内存</span><span id="last-updated">尚未同步</span></div>
+        </section>
+
+        <div id="error-banner" class="banner error-banner" role="alert" hidden></div>
+        <div id="warnings" class="warnings" aria-live="polite"></div>
+
+        <section id="collection-content" class="collection-view" tabindex="-1" aria-label="收藏内容">
+          <div class="coverage-note"><strong>目录覆盖率 ≠ 游戏原生收集率</strong><p id="coverage-description">当前工具目录含派生技能、其他角色和 DLC，尚未核实原生统计范围。存档证据不足的记录标为“待确认”。</p></div>
+          <div class="section-heading"><h2>目录覆盖</h2><span id="catalog-badge" class="section-caption">已确认收集 / 当前工具目录</span></div>
+          <div id="summary-cards" class="summary-cards" aria-label="各类别收集进度"></div>
+          <button id="toggle-summaries" class="expand-summaries" type="button" hidden aria-expanded="false">展开全部类别</button>
+          <div class="list-heading"><div><h2>收藏清单 <span id="result-count" class="result-count">—</span></h2><p id="list-description">从缺失的内容开始，补全你的收藏。</p></div><div class="export-actions" aria-label="导出当前存档的完整目录，不受界面筛选影响"><button id="export-json" class="subtle-button" type="button" title="导出当前存档完整目录，包括界面隐藏的条目" disabled><span aria-hidden="true">↓</span> JSON</button><button id="export-csv" class="subtle-button" type="button" title="导出当前存档完整目录，包括界面隐藏的条目" disabled><span aria-hidden="true">↓</span> CSV</button></div></div>
+          <div class="filter-bar">
+            <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="search-input" type="search" placeholder="搜索名称、英文名或物品 ID…" aria-label="搜索名称、英文名或物品 ID" autocomplete="off"></div>
+            <label class="visually-hidden" for="category-select">收藏类别</label><select id="category-select"><option value="all">全部类别</option></select>
+          </div>
+          <div class="scope-filter"><label class="range-label" for="range-select">统计范围 <select id="range-select"><option value="native" disabled>游戏计数候选（需本机物品表）</option><option value="all" selected>全部目录</option></select></label><label><input id="show-dlc" type="checkbox"> 显示已核实的 DLC 条目 <span id="dlc-count"></span></label><span id="scope-description">归属尚未核实的条目仍会保留</span></div>
+          <div class="status-filters" role="group" aria-label="收藏状态"><button type="button" data-status="missing" class="status-filter active" aria-pressed="true">未收集 <span id="count-missing">0</span></button><button type="button" data-status="obtained" class="status-filter" aria-pressed="false">已收集 <span id="count-obtained">0</span></button><button type="button" data-status="all" class="status-filter" aria-pressed="false">全部 <span id="count-all">0</span></button><button type="button" data-status="unknown" class="status-filter" aria-pressed="false">待确认 <span id="count-unknown">0</span></button></div>
+          <div id="loading-state" class="empty-state"><div class="empty-sigil" aria-hidden="true">✦</div><h3>正在翻开收藏记录</h3><p>读取本地存档与物品目录…</p></div>
+          <div id="empty-state" class="empty-state" hidden><div class="empty-sigil" aria-hidden="true">◇</div><h3 id="empty-title">没有匹配的内容</h3><p id="empty-description">调整关键词或筛选条件，查看其他收藏。</p><button id="clear-filters" class="subtle-button" type="button">清除筛选</button></div>
+          <div id="table-wrap" class="table-wrap" hidden><table class="collection-table"><caption class="visually-hidden">收藏物品和碎片，可展开每一行查看详细信息</caption><thead><tr><th scope="col" class="item-column">名称 <span class="table-hint">点击查看详情</span></th><th scope="col">类别</th><th scope="col">状态</th><th scope="col" class="number-column">持有</th><th scope="col">等级 / 品级</th><th scope="col">物品 ID</th></tr></thead><tbody id="collection-rows"></tbody></table></div>
+          <div id="list-footer" class="list-footer" hidden><span id="visible-count"></span><span>位置数据将在后续版本接入</span></div>
+          <button id="show-more" class="show-more subtle-button" type="button" hidden>显示更多</button>
+        </section>
+
+        <section id="map-content" class="map-view" aria-labelledby="map-title" hidden><div class="map-placeholder" aria-hidden="true"><span class="map-grid"></span><span class="map-pin">⌖</span></div><div class="eyebrow">THE NEXT CHAPTER</div><h2 id="map-title">让收藏，落在地图上。</h2><p>未来可将缺失物品关联到房间、敌人和宝箱，<br>并在游戏内的小界面中查看。</p><div class="map-note">当前版本提供存档收藏查看。尚未接入经过验证的位置数据。</div><button id="back-to-collection" class="primary-button" type="button">返回收藏图鉴 <span aria-hidden="true">→</span></button></section>
+
+        <footer class="page-footer"><span>非官方社区工具 · Bloodstained Collection Companion</span><details><summary>存档读取信息</summary><p id="save-directory">尚未取得存档目录</p><p>工具只读取存档。显示的是最近一次保存的状态；收藏口径与游戏内统计可能不同，请以类别说明为准。</p></details></footer>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="status" hidden></div>
+  </body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "bloodsavedCommit": "126be28ec24c978ad2390ea166c5a5a18073edbf",
+  "randomizerCommit": "44bb90eb65405c6f27b61c8863a379539b7b04ff",
+  "files": [
+    {
+      "Ref": "126be28ec24c978ad2390ea166c5a5a18073edbf",
+      "Local": "BloodSaved.ItemId.cs",
+      "Repo": "jeromydean/bloodsaved",
+      "Remote": "src/BloodSaved.Parsing/Enums/ItemId.cs"
+    },
+    {
+      "Ref": "126be28ec24c978ad2390ea166c5a5a18073edbf",
+      "Local": "BloodSaved.LICENSE.txt",
+      "Repo": "jeromydean/bloodsaved",
+      "Remote": "license.md"
+    },
+    {
+      "Ref": "44bb90eb65405c6f27b61c8863a379539b7b04ff",
+      "Local": "TrueRandomization.Item.py",
+      "Repo": "Lakifume/True-Randomization",
+      "Remote": "_randomizer/Item.py"
+    },
+    {
+      "Ref": "44bb90eb65405c6f27b61c8863a379539b7b04ff",
+      "Local": "TrueRandomization.LICENSE.txt",
+      "Repo": "Lakifume/True-Randomization",
+      "Remote": "LICENSE"
+    }
+  ]
+}

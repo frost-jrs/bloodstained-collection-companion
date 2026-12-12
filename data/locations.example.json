@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "coordinateSystem": "user-defined; not yet calibrated to the in-game map",
+  "items": {
+    "Ceruleansplash": [
+      { "kind": "enemy-drop", "enemyId": "Seama", "area": "帆船 密涅瓦", "roomId": null, "position": null, "notes": "示例提示；位置坐标留空，未接入游戏地图。" }
+    ]
+  }
+}

@@ -1,0 +1,71 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { loadConfig, ROOT } from './config.mjs';
+import { FileSaveProvider } from './file-provider.mjs';
+import { loadCatalog } from './catalog.mjs';
+import { buildSnapshot } from './collection.mjs';
+import { CollectionTracker } from './tracker.mjs';
+import { createServer, snapshotCsv } from './server.mjs';
+const args = process.argv.slice(2), command = args.shift() || 'serve', options = {};
+for (let i = 0; i < args.length; i++) {
+  if (!args[i].startsWith('--') || !args[i + 1] || args[i + 1].startsWith('--')) throw new Error(`Expected --option value: ${args[i]}`);
+  options[args[i].slice(2)] = args[++i];
+}
+function openBrowser(port) {
+  if (options.open !== 'true' || process.platform !== 'win32') return;
+  const browser = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Start-Process -FilePath 'http://127.0.0.1:${port}'`], { windowsHide: true, stdio: 'ignore' });
+  browser.on('error', error => console.error(`Open the dashboard URL manually: ${error.message}`));
+}
+async function main() {
+  if (command === 'help' || command === '--help') {
+    console.log('serve [--port 18766] [--save-dir PATH] [--slot Story_Slot0]\nscan [--slot Story_Slot0] [--save-dir PATH] [--format json|csv] [--out FILE]\nslots [--save-dir PATH]'); return;
+  }
+  const allowed = new Set(['port','save-dir','slot','format','out','open']);
+  for (const option of Object.keys(options)) if (!allowed.has(option)) throw new Error(`Unknown option --${option}`);
+  const overrides = {};
+  if (options.port) overrides.port = options.port;
+  if (options['save-dir']) overrides.saveDirectory = options['save-dir'];
+  if (options.slot) overrides.slot = options.slot;
+  const config = loadConfig(overrides), provider = new FileSaveProvider(config.saveDirectory);
+  if (command === 'slots') { console.log(JSON.stringify(await provider.listSlots(), null, 2)); return; }
+  if (command === 'scan') {
+    const save = await provider.readSlot(config.slot), snapshot = buildSnapshot(save, loadCatalog(config));
+    const format = options.format || 'json';
+    if (!['json','csv'].includes(format)) throw new Error('--format must be json or csv');
+    const output = format === 'csv' ? snapshotCsv(snapshot) : JSON.stringify(snapshot, null, 2);
+    if (options.out) {
+      const destination = path.resolve(options.out), saveDir = path.resolve(config.saveDirectory);
+      const rel = path.relative(saveDir, destination);
+      if ((!rel.startsWith('..') && !path.isAbsolute(rel)) || destination.toLowerCase().endsWith('.sav')) throw new Error('Export must be outside the save directory and cannot use .sav extension');
+      await fs.writeFile(destination, output, { flag: 'wx' });
+      console.error(`Exported to ${destination}`);
+    } else process.stdout.write(output + '\n');
+    return;
+  }
+  if (command !== 'serve') throw new Error(`Unknown command ${command}. Use help.`);
+  const tracker = new CollectionTracker(config, provider);
+  await tracker.start();
+  const server = createServer(tracker, config);
+  server.on('error', async error => {
+    tracker.stop();
+    if (error.code === 'EADDRINUSE') {
+      try {
+        const existing = await (await fetch(`http://127.0.0.1:${config.port}/api/status`, { signal: AbortSignal.timeout(1500) })).json();
+        if (existing.version && existing.saveDirectory && Array.isArray(existing.slots)) {
+          console.log(`Companion is already running: http://127.0.0.1:${config.port}`); openBrowser(config.port); return;
+        }
+      } catch { /* Report an unrelated occupied port below. */ }
+    }
+    console.error(error.code === 'EADDRINUSE' ? `Port ${config.port} is in use. Use --port 18767.` : error.message); process.exitCode = 1;
+  });
+  server.listen(config.port, '127.0.0.1', () => {
+    console.log(`Bloodstained Collection Companion v0.1.0\nDashboard: http://127.0.0.1:${config.port}\nSave directory: ${config.saveDirectory}\nRead-only. Refreshes after the game writes a save. Ctrl+C to stop.`);
+    if (tracker.state.error) console.error(tracker.state.error);
+    openBrowser(config.port);
+  });
+  let stopping = false;
+  const stop = () => { if (stopping) return; stopping = true; tracker.stop(); server.close(); server.closeAllConnections(); };
+  process.on('SIGINT', stop); process.on('SIGTERM', stop);
+}
+main().catch(error => { console.error(error.message); process.exitCode = 1; });
