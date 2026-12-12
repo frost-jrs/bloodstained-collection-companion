@@ -1,9 +1,10 @@
 {
-  "gameDirectory": "E:\\softwareEntertain\\steam\\steamapps\\common\\Bloodstained Ritual of the Night",
+  "gameDirectory": null,
   "saveDirectory": "%LOCALAPPDATA%\\BloodstainedRotN\\Saved\\SaveGames",
   "slot": "Story_Slot0",
   "port": 18766,
   "pollIntervalMs": 1500,
   "catalogOverrides": null,
-  "locationData": null
+  "locationData": null,
+  "autoImport": true
 }

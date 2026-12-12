@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 // Read-only extraction of selected UE4.22 PAK-v8 resources. No game writes.
-import { open, readdir, mkdir, writeFile, readFile } from 'node:fs/promises';
+import { open, readdir, mkdir, writeFile, readFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const game = process.argv[2] ?? 'E:\\softwareEntertain\\steam\\steamapps\\common\\Bloodstained Ritual of the Night';
-const output = path.join(root, 'data', 'local-game');
 const wanted = /^(?:BloodstainedRotN\/Content\/)?(?:Core\/DataTable\/Item\/PB_DT_ItemMaster\.(?:uasset|uexp)|(?:Core\/StringTable|L10N\/(?:en|zh|zh-Hant)\/Core\/StringTable)\/PBMasterStringTable\.(?:uasset|uexp))$/i;
 class Cursor {
   constructor(bytes) { this.bytes = bytes; this.p = 0; }
@@ -78,12 +76,16 @@ async function extract(handle, entry) {
   return bytes;
 }
 
+export async function extractGameCatalog(game, { outputDirectory = path.join(root, 'data', 'local-game'), pakSignature, log = console.log } = {}) {
+const output = outputDirectory;
 await mkdir(output, { recursive: true });
 const pakDir = path.join(game, 'BloodstainedRotN', 'Content', 'Paks');
 const files = (await readdir(pakDir)).filter(name => /^pakchunk\d+-WindowsNoEditor\.pak$/.test(name)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
 const manifest = [];
+const allPaks = [];
 for (const file of files) {
   const { handle, selected, mountPoint, count, stat } = await selectedEntries(path.join(pakDir, file));
+  allPaks.push({ file, size: stat.size, mtimeMs: stat.mtimeMs });
   try {
     for (const entry of selected) {
       const bytes = await extract(handle, entry);
@@ -93,9 +95,9 @@ for (const file of files) {
       await mkdir(path.dirname(destination), { recursive: true });
       await writeFile(destination, bytes);
       manifest.push({ file, path: entry.filename, relative, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), pakSize: stat.size, pakMtime: stat.mtime.toISOString() });
-      console.log(`${file}: ${relative} (${bytes.length})`);
+      log(`${file}: ${relative} (${bytes.length})`);
     }
-    console.log(`${file}: read ${count} index entries; ${selected.length} selected; mount=${mountPoint}`);
+    log(`${file}: read ${count} index entries; ${selected.length} selected; mount=${mountPoint}`);
   } finally { await handle.close(); }
 }
 await writeFile(path.join(output, 'manifest.json'), `${JSON.stringify({ schemaVersion: 1, game, files: manifest }, null, 2)}\n`, 'utf8');
@@ -175,7 +177,7 @@ const zh = await readStrings('zh');
 const en = await readStrings('en');
 await writeFile(path.join(output, 'strings-zh.json'), `${JSON.stringify(zh, null, 2)}\n`, 'utf8');
 await writeFile(path.join(output, 'strings-en.json'), `${JSON.stringify(en, null, 2)}\n`, 'utf8');
-console.log(JSON.stringify({ nativeRows: rows.length, first: rows[0], zhStrings: Object.keys(zh.strings).length }, null, 2));
+log(`Read ${rows.length} item rows and ${Object.keys(zh.strings).length} Chinese string keys.`);
 
 // The native table is authoritative for IDs and flags; the open catalogue only
 // contributes display-category refinements, verified DLC hints, and aliases.
@@ -226,7 +228,7 @@ const generated = {
   schemaVersion: 1,
   sourceKind: 'local-game',
   nativeFlagsVerified: true,
-  source: { game, type: 'read-only local PAK extraction', files: manifest, openCatalogue: fallback.source },
+  source: { game, type: 'read-only local PAK extraction', files: manifest, paks: pakSignature || allPaks.sort((a,b) => a.file.localeCompare(b.file, 'en')), openCatalogue: fallback.source },
   license: 'Locally extracted game data; personal use. Do not redistribute proprietary game resources. Open-source metadata licenses: see THIRD_PARTY_NOTICES.md.',
   collectionMetric: {
     kind: 'native_item_flags', nativeCompletionVerified: false, nativeFlagsVerified: true,
@@ -245,5 +247,22 @@ const generated = {
   },
   entries,
 };
-await writeFile(path.join(output, 'catalog.json'), `${JSON.stringify(generated, null, 2)}\n`, 'utf8');
-console.log(JSON.stringify({ generatedCatalog: path.join(output, 'catalog.json'), ...generated.nativeCounts }, null, 2));
+const temporary = path.join(output, `.catalog-${process.pid}-${Date.now()}.tmp`);
+await writeFile(temporary, `${JSON.stringify(generated, null, 2)}\n`, 'utf8');
+await rename(temporary, path.join(output, 'catalog.json'));
+log(`Generated ${entries.length} local catalogue entries (${generated.nativeCounts.localized} Chinese names).`);
+return generated;
+}
+
+// Importing this module is side-effect free; direct invocation remains supported.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const { loadConfig } = await import('../src/config.mjs');
+    const { resolveGameInstallation } = await import('../src/game-installation.mjs');
+    if (process.argv.length > 3) throw new Error('Usage: node scripts/extract-game-catalog.mjs [game-directory]');
+    const config = loadConfig(process.argv[2] ? { gameDirectory: process.argv[2] } : {});
+    const installation = await resolveGameInstallation(config);
+    console.error(`Game: ${installation.gameDirectory} (${installation.source})`);
+    await extractGameCatalog(installation.gameDirectory);
+  } catch (error) { console.error(error.message); process.exitCode = 1; }
+}

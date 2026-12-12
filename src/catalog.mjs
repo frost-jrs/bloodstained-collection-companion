@@ -4,7 +4,7 @@ import { ROOT } from './config.mjs';
 const ALLOWED_KEYS = new Set(['name', 'nameEn', 'description', 'notes', 'locations', 'collectionScope', 'categoryLabel']);
 export function loadCatalog(config = {}) {
   const localCatalog = path.join(ROOT, 'data/local-game/catalog.json');
-  const file = fs.existsSync(localCatalog) ? localCatalog : path.join(ROOT, 'data/catalog.json');
+  const file = config.useLocalCatalog !== false && fs.existsSync(localCatalog) ? localCatalog : path.join(ROOT, 'data/catalog.json');
   const catalog = JSON.parse(fs.readFileSync(file, 'utf8'));
   const entries = catalog.entries;
   if (!Array.isArray(entries) || !entries.length) throw new Error('Catalog is missing or empty');

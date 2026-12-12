@@ -1,12 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { loadConfig, ROOT } from './config.mjs';
+import { loadConfig, VERSION } from './config.mjs';
 import { FileSaveProvider } from './file-provider.mjs';
 import { loadCatalog } from './catalog.mjs';
 import { buildSnapshot } from './collection.mjs';
 import { CollectionTracker } from './tracker.mjs';
 import { createServer, snapshotCsv } from './server.mjs';
+import { prepareCatalog, diagnose } from './setup.mjs';
 const args = process.argv.slice(2), command = args.shift() || 'serve', options = {};
 for (let i = 0; i < args.length; i++) {
   if (!args[i].startsWith('--') || !args[i + 1] || args[i + 1].startsWith('--')) throw new Error(`Expected --option value: ${args[i]}`);
@@ -19,16 +20,31 @@ function openBrowser(port) {
 }
 async function main() {
   if (command === 'help' || command === '--help') {
-    console.log('serve [--port 18766] [--save-dir PATH] [--slot Story_Slot0]\nscan [--slot Story_Slot0] [--save-dir PATH] [--format json|csv] [--out FILE]\nslots [--save-dir PATH]'); return;
+    console.log('serve [--port 18766] [--save-dir PATH] [--game-dir PATH] [--slot Story_Slot0]\nsetup [--game-dir PATH]\ndoctor [--game-dir PATH] [--save-dir PATH]\nscan [--slot Story_Slot0] [--save-dir PATH] [--game-dir PATH] [--format json|csv] [--out FILE]\nslots [--save-dir PATH]\nSteam installations are detected automatically. Relative config paths resolve from this project directory.'); return;
   }
-  const allowed = new Set(['port','save-dir','slot','format','out','open']);
+  const allowed = new Set(['port','save-dir','game-dir','slot','format','out','open']);
   for (const option of Object.keys(options)) if (!allowed.has(option)) throw new Error(`Unknown option --${option}`);
   const overrides = {};
   if (options.port) overrides.port = options.port;
   if (options['save-dir']) overrides.saveDirectory = options['save-dir'];
+  if (options['game-dir']) overrides.gameDirectory = options['game-dir'];
   if (options.slot) overrides.slot = options.slot;
   const config = loadConfig(overrides), provider = new FileSaveProvider(config.saveDirectory);
+  if (command === 'doctor') { console.log(JSON.stringify(await diagnose(config), null, 2)); return; }
+  if (command === 'setup') {
+    console.log(JSON.stringify(await prepareCatalog(config, { force: true, persistGameDirectory: Boolean(options['game-dir']) }), null, 2)); return;
+  }
   if (command === 'slots') { console.log(JSON.stringify(await provider.listSlots(), null, 2)); return; }
+  if (!['serve','scan'].includes(command)) throw new Error(`Unknown command ${command}. Use help.`);
+  let setup = { status: 'disabled' };
+  if (config.autoImport) {
+    try { setup = await prepareCatalog(config); }
+    catch (error) {
+      config.useLocalCatalog = false;
+      setup = { status: 'fallback', error: error.message };
+      console.error(`中文目录未自动准备：${error.message}\n继续使用开源英文目录。运行 node src/cli.mjs doctor 检查，或运行 setup --game-dir 指定游戏目录。`);
+    }
+  }
   if (command === 'scan') {
     const save = await provider.readSlot(config.slot), snapshot = buildSnapshot(save, loadCatalog(config));
     const format = options.format || 'json';
@@ -43,8 +59,8 @@ async function main() {
     } else process.stdout.write(output + '\n');
     return;
   }
-  if (command !== 'serve') throw new Error(`Unknown command ${command}. Use help.`);
   const tracker = new CollectionTracker(config, provider);
+  tracker.state.setup = setup;
   await tracker.start();
   const server = createServer(tracker, config);
   server.on('error', async error => {
@@ -60,7 +76,7 @@ async function main() {
     console.error(error.code === 'EADDRINUSE' ? `Port ${config.port} is in use. Use --port 18767.` : error.message); process.exitCode = 1;
   });
   server.listen(config.port, '127.0.0.1', () => {
-    console.log(`Bloodstained Collection Companion v0.1.0\nDashboard: http://127.0.0.1:${config.port}\nSave directory: ${config.saveDirectory}\nRead-only. Refreshes after the game writes a save. Ctrl+C to stop.`);
+    console.log(`Bloodstained Collection Companion v${VERSION}\nDashboard: http://127.0.0.1:${config.port}\nSave directory: ${config.saveDirectory}\nRead-only. Refreshes after the game writes a save. Ctrl+C to stop.`);
     if (tracker.state.error) console.error(tracker.state.error);
     openBrowser(config.port);
   });

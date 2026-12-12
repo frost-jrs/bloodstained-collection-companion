@@ -25,21 +25,23 @@ node scripts/import-bloodsaved-catalog.mjs
 
 ## 本机 PAK 提取和验证
 
-从工程目录运行：
+首次启动服务或扫描存档时，会在缺少本地目录的情况下自动查找 Steam 游戏并尝试导入。也可以从工程目录主动运行；游戏更新后使用同一命令重新生成：
 
 ```powershell
-node scripts/extract-game-catalog.mjs "E:\softwareEntertain\steam\steamapps\common\Bloodstained Ritual of the Night"
+node src/cli.mjs setup
 ```
+
+安装定位读取 Windows Steam 注册信息、Steam 库列表和本游戏的 `appmanifest_692850.acf`，不依赖固定盘符。未找到安装时运行 `node src/cli.mjs doctor` 查看诊断，或使用 `node src/cli.mjs setup --game-dir` 指定自己的游戏目录，具体步骤见 [README](../README.md#自动定位失败或游戏更新)。旧入口 `node scripts/extract-game-catalog.mjs` 也支持无参自动定位，以及将自己的游戏目录作为第一个参数。
 
 脚本仅打开游戏 PAK 读取，所有生成内容写在本工程 `data/local-game/`。无网络及 npm 依赖；不启动游戏，不注入 DLL，不改游戏和存档。它读取每个 PAK 的尾部与索引并校验索引 SHA-1，然后仅解压指定的物品表、默认文本表以及英/简中/繁中文本表。支持本机使用的未加密 UE4 PAK v8、zlib 压缩和 UE4.22 带名称表的属性标签；遇到其他版本、加密索引、未知必需旗标或损坏资源时会报错，不按猜测继续。PAK 格式对照源：[repak footer.rs](https://github.com/trumank/repak/blob/master/repak/src/footer.rs)、[entry.rs](https://github.com/trumank/repak/blob/master/repak/src/entry.rs)。
 
-本机结果：`PB_DT_ItemMaster` **946 条**，`L10N/zh/Core/StringTable/PBMasterStringTable` **2350 个文本键**。938 条有中文名，其余 8 条是缺少名称文本的隐藏占位/混沌药水条目。`NotCountAsCompleteness`、`NotListedInArchive` 和 `IsDLC` 都成功解析为原始 Boolean 标签，且每条记录均有这三个显式字段。按 `!NotCountAsCompleteness` 筛选得到 **706 条，其中 581 条普通物品和 125 条碎片**。这是游戏表定义的筛选范围，游戏实际显示百分比的分子和取整逻辑仍需对照存档及游戏验证。
+开发时验证的结果：`PB_DT_ItemMaster` **946 条**，`L10N/zh/Core/StringTable/PBMasterStringTable` **2350 个文本键**。938 条有中文名，其余 8 条是缺少名称文本的隐藏占位/混沌药水条目。`NotCountAsCompleteness`、`NotListedInArchive` 和 `IsDLC` 都成功解析为原始 Boolean 标签，且每条记录均有这三个显式字段。按 `!NotCountAsCompleteness` 筛选得到 **706 条，其中 581 条普通物品和 125 条碎片**。其他版本的结果可能不同。这是游戏表定义的筛选范围，游戏实际显示百分比的分子和取整逻辑仍需对照存档及游戏验证。
 
 生成目录记录资源 SHA-256、PAK 文件大小和修改时间，并保留原始 `nativeFlags`。DLC 分类采用本地 `IsDLC` 和开源已核实 DLC ID 的并集；例如 IGA 的 `SwordWhip`、`NeverSatisfied` 本地 `IsDLC` 为 false，但上游 DLC 专用函数明确引用，因此仍归 DLC，并附上证据。普通组只表示物品表未标记且无已知 DLC 证据，不作为全部角色适用或本体成就必需的承诺。8 个隐藏新条目和其他角色派生内容不会因为出现在目录里就自动被纳入原生筛选。
 
 目录以本地表 ID 为准，另保留上游别名，例如 `ribbon`/`Ribbon`、`Bloodsteel`/`BloodSteel`、`Made-to-order`/`Madetoorder`、带重音的料理名称。已核验所有 938 个备用条目可通过真实 ID 或别名映射到本机目录。避免仅按显示名或删去重音后的字符串进行存档匹配。
 
-`data/local-game/` 包含从玩家游戏抽取的专有数据，已规划为 Git 忽略项。它留在本机供个人使用；工程公开发布时应只分发提取器、开源备用清单及其许可证，由使用者从自己的游戏生成本机数据。
+`data/local-game/` 包含从玩家游戏抽取的专有数据，已被 Git 忽略。它留在本机供个人使用；工程公开发布时只分发提取器、开源备用清单及其许可证，由使用者从自己的游戏生成本机数据。自动导入失败时回退开源目录，并保留诊断，不将缺少原生标志的备用目录冒充游戏官方计数范围。
 
 ## 中文名称与后续地图位置
 

@@ -50,6 +50,10 @@
 
 ## 本地物品表与原生统计验证
 
+安装定位和资源提取通过独立流程完成，避免在配置或文档中绑定开发者盘符。Windows 默认从 Steam 注册信息找到客户端，再检查 `libraryfolders.vdf` 中的库和 `appmanifest_692850.acf`。配置 `gameDirectory` 为 `null` 时使用自动定位；显式路径优先，配置相对路径以工程目录为基准。存档默认从当前用户的 `%LOCALAPPDATA%` 解析。
+
+`node src/cli.mjs setup` 负责定位及生成目录；`setup --game-dir` 允许用户选择自己的安装，并在成功后将路径保存到本机配置。首次 `serve` / `scan` 缺少本地目录时会尝试同一导入流程，失败后保留诊断并继续使用开源目录。`node src/cli.mjs doctor` 只读输出运行环境、配置、安装定位、存档和目录状态；不应在诊断期间提取或写入资源。提取入口仍兼容直接运行 `scripts/extract-game-catalog.mjs`，无参使用自动定位，有参使用玩家指定路径。
+
 `scripts/extract-game-catalog.mjs`已支持只读提取本机游戏PAK v8/zlib的`PB_DT_ItemMaster`及中英字符串表，生成`data/local-game/catalog.json`。读取`NotCountAsCompleteness`、`NotListedInArchive`、`IsDLC`原始布尔字段，保留源PAK路径、大小、修改时间和资源校验值；记录`nativeFlagsVerified=true`。服务优先加载该目录，缺少文件时回退开源目录。
 
 物品表标志通过解析验证，与游戏显示百分比的公式验证分开。当前`nativeCompletionVerified=false`。下一步需按角色/模式、DLC、原生类别聚合与历史获得语义分别对照游戏装备/碎片等分母，再允许正式原生统计模式。不能仅因字段解析成功就将总目录比例称为游戏原生收藏率。

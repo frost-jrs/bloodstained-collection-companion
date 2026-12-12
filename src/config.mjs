@@ -3,21 +3,29 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const VERSION = '0.1.0';
-export function expandEnv(value) {
+export const VERSION = '0.1.1';
+export function expandEnv(value, env = process.env) {
   return value.replace(/%([^%]+)%/g, (_, name) => {
-    const key = Object.keys(process.env).find(k => k.toLowerCase() === name.toLowerCase());
-    if (key) return process.env[key];
+    const key = Object.keys(env).find(k => k.toLowerCase() === name.toLowerCase());
+    if (key) return env[key];
     if (name.toLowerCase() === 'localappdata') return path.join(os.homedir(), 'AppData', 'Local');
     throw new Error(`Environment variable not set: ${name}`);
   });
 }
-export function loadConfig(overrides = {}) {
-  const defaults = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.example.json'), 'utf8'));
-  const configFile = path.join(ROOT, 'config.json');
-  const config = { ...defaults, ...(fs.existsSync(configFile) ? JSON.parse(fs.readFileSync(configFile, 'utf8')) : {}), ...overrides };
-  config.saveDirectory = path.resolve(expandEnv(config.saveDirectory));
-  config.gameDirectory = path.resolve(expandEnv(config.gameDirectory));
+export function readJson(file) { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); }
+export function loadConfig(overrides = {}, { root = ROOT, env = process.env } = {}) {
+  const defaults = readJson(path.join(root, 'config.example.json'));
+  const configFile = path.join(root, 'config.json');
+  const local = fs.existsSync(configFile) ? readJson(configFile) : {};
+  const environment = env.BLOODSTAINED_GAME_DIR ? { gameDirectory: env.BLOODSTAINED_GAME_DIR } : {};
+  const config = { ...defaults, ...local, ...environment, ...overrides };
+  const resolve = value => path.resolve(root, expandEnv(value, env));
+  if (typeof config.saveDirectory !== 'string' || !config.saveDirectory.trim()) throw new Error('saveDirectory must be a non-empty path');
+  config.saveDirectory = resolve(config.saveDirectory);
+  if (config.gameDirectory !== null && config.gameDirectory !== '' && typeof config.gameDirectory !== 'string') throw new Error('gameDirectory must be null (automatic) or a path');
+  config.gameDirectory = config.gameDirectory ? resolve(config.gameDirectory) : null;
+  config.gameDirectorySource = Object.hasOwn(overrides, 'gameDirectory') ? 'command-line' : environment.gameDirectory ? 'environment' : config.gameDirectory ? 'config.json' : 'automatic';
+  if (typeof config.autoImport !== 'boolean') throw new Error('autoImport must be true or false');
   config.port = Number(config.port); config.pollIntervalMs = Number(config.pollIntervalMs);
   if (!Number.isInteger(config.port) || config.port < 1024 || config.port > 65535) throw new Error('port must be between 1024 and 65535');
   if (!Number.isFinite(config.pollIntervalMs) || config.pollIntervalMs < 300) throw new Error('pollIntervalMs must be at least 300');

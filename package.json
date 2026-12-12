@@ -1,10 +1,10 @@
 {
   "name": "bloodstained-collection-companion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Read-only Bloodstained save collection companion with local dashboard and extensible providers",
   "engines": { "node": ">=22" },
-  "scripts": { "start": "node src/cli.mjs serve", "test": "node --test", "scan": "node src/cli.mjs scan", "inspect": "node scripts/inspect-save.mjs" },
+  "scripts": { "start": "node src/cli.mjs serve --open true", "setup": "node src/cli.mjs setup", "doctor": "node src/cli.mjs doctor", "test": "node --test", "scan": "node src/cli.mjs scan", "inspect": "node scripts/inspect-save.mjs" },
   "license": "MIT"
 }

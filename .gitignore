@@ -16,3 +16,4 @@ config.json
 *.p12
 .DS_Store
 Thumbs.db
+.config-*.tmp
