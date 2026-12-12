@@ -17,3 +17,5 @@ config.json
 .DS_Store
 Thumbs.db
 .config-*.tmp
+build/
+dist/

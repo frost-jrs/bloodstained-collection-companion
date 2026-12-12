@@ -363,7 +363,36 @@ h1 {
   display:flex;
   align-items:center;
   gap:13px;
-  min-width:0
+  min-width:0;
+  flex-wrap:wrap;
+  flex:1 1 480px
+}
+.source-select-wrap {
+  flex:0 1 160px
+}
+.slot-select-wrap {
+  flex:1 1 180px
+}
+.save-import {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap
+}
+.save-import p {
+  margin:0;
+  font-size:9px;
+  line-height:1.8;
+  color:var(--muted)
+}
+.save-import .subtle-button {
+  font-size:11px;
+  color:var(--accent);
+  padding:10px 13px;
+  white-space:nowrap
+}
+.save-panel .save-meta {
+  flex-basis:100%
 }
 .save-icon {
   width:38px;

@@ -5,8 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
+import { ROOT, ASSET_ROOT } from '../src/config.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = ASSET_ROOT;
 const wanted = /^(?:BloodstainedRotN\/Content\/)?(?:Core\/DataTable\/Item\/PB_DT_ItemMaster\.(?:uasset|uexp)|(?:Core\/StringTable|L10N\/(?:en|zh|zh-Hant)\/Core\/StringTable)\/PBMasterStringTable\.(?:uasset|uexp))$/i;
 class Cursor {
   constructor(bytes) { this.bytes = bytes; this.p = 0; }
@@ -76,7 +77,7 @@ async function extract(handle, entry) {
   return bytes;
 }
 
-export async function extractGameCatalog(game, { outputDirectory = path.join(root, 'data', 'local-game'), pakSignature, log = console.log } = {}) {
+export async function extractGameCatalog(game, { outputDirectory = path.join(ROOT, 'data', 'local-game'), pakSignature, log = console.log } = {}) {
 const output = outputDirectory;
 await mkdir(output, { recursive: true });
 const pakDir = path.join(game, 'BloodstainedRotN', 'Content', 'Paks');

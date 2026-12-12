@@ -12,10 +12,20 @@
 - `GET /api/status?refresh=1`：强制重新解析当前槽位。
 - `GET /api/status?slot=Story_Slot1`：读取指定槽位，不改变服务选择。
 - `POST /api/select`，JSON `{"slotId":"Story_Slot1"}`：切换槽位。
+- `POST /api/import?name=<文件名.sav>`，`application/octet-stream`：最多32MB，验证主线结构和内容中的槽位，保存本机副本，切换来源并返回status。外部文件名不作为落盘路径。
+- `POST /api/source`，JSON `{"source":"game"}` 或 `{"source":"imported"}`：切换本机游戏目录与导入副本；status包含 `source` 和当前 `saveDirectory`。
 - `GET /api/events`：SSE `event: update`，内容与status结构一致，文件变化和解析错误均推送。
 - `GET /api/export?slot=Story_Slot0&format=json` 或 `csv`：导出派生收藏结果，不导出原始存档。
 
 只绑定127.0.0.1，不开放任意文件路径读取接口。文件名严格限定为主线槽位。跨来源请求拒绝，无CORS放行。未来IPC需要独立鉴权和严格schema，不能开放任意脚本执行。
+
+存档导入先完整解析，再将字节通过临时文件写入工具自己的副本目录；不修改被选择的原文件。切换来源清空快照、指纹和槽位元信息，避免同名槽位混用。本机来源按文件变化刷新；导入副本需用户重新打开文件。没有本机主线存档时，启动会恢复已有导入副本。
+
+## 源码与独立 EXE
+
+`ASSET_ROOT` 指向程序资源，`ROOT` 指向可写数据根。源码模式二者均为工程目录；SEA模式资源释放到用户数据目录的版本缓存，数据根固定为 `%LOCALAPPDATA%/BloodstainedCollectionCompanion`（可用 `BLOODSTAINED_APP_HOME` 覆盖）。默认配置、网页和英文目录从资源根读取；用户配置、导入副本、本地游戏目录、名称覆盖和位置扩展从数据根读取。升级EXE不覆盖用户数据。
+
+打包入口验证内嵌资源路径和SHA-256，经临时目录释放后加载现有ESM入口；无需复制业务实现。构建与发布边界见 [BUILDING.md](BUILDING.md)。
 
 `snapshot.entries` 每项保留稳定的 `id`、显示名、类别、当前数量、收藏状态、证据、范围与`locations`。`nativeCompletionVerified=false`时，不应把`summary.percent`展示为原生收藏率。第三方客户端应忽略未知字段，并显示`warnings`。
 
@@ -50,7 +60,7 @@
 
 ## 本地物品表与原生统计验证
 
-安装定位和资源提取通过独立流程完成，避免在配置或文档中绑定开发者盘符。Windows 默认从 Steam 注册信息找到客户端，再检查 `libraryfolders.vdf` 中的库和 `appmanifest_692850.acf`。配置 `gameDirectory` 为 `null` 时使用自动定位；显式路径优先，配置相对路径以工程目录为基准。存档默认从当前用户的 `%LOCALAPPDATA%` 解析。
+安装定位和资源提取通过独立流程完成，避免在配置或文档中绑定开发者盘符。Windows 默认从 Steam 注册信息找到客户端，再检查 `libraryfolders.vdf` 中的库和 `appmanifest_692850.acf`。配置 `gameDirectory` 为 `null` 时使用自动定位；显式路径优先，配置相对路径以数据根为基准。存档默认从当前用户的 `%LOCALAPPDATA%` 解析。
 
 `node src/cli.mjs setup` 负责定位及生成目录；`setup --game-dir` 允许用户选择自己的安装，并在成功后将路径保存到本机配置。首次 `serve` / `scan` 缺少本地目录时会尝试同一导入流程，失败后保留诊断并继续使用开源目录。`node src/cli.mjs doctor` 只读输出运行环境、配置、安装定位、存档和目录状态；不应在诊断期间提取或写入资源。提取入口仍兼容直接运行 `scripts/extract-game-catalog.mjs`，无参使用自动定位，有参使用玩家指定路径。
 

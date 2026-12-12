@@ -44,9 +44,10 @@
         </section>
 
         <section class="save-panel" aria-label="存档选择和同步状态">
-          <div class="save-heading"><div class="save-icon" aria-hidden="true">◇</div><div class="save-select-wrap"><label for="slot-select">当前存档</label><select id="slot-select" aria-describedby="save-sync-hint"><option value="">正在查找存档…</option></select></div><button id="refresh-button" class="icon-button" type="button" title="重新读取存档" aria-label="重新读取存档"><span aria-hidden="true">↻</span></button></div>
+          <div class="save-heading"><div class="save-icon" aria-hidden="true">◇</div><div class="save-select-wrap source-select-wrap"><label for="source-select">存档来源</label><select id="source-select" aria-describedby="save-sync-hint"><option value="game">自动读取游戏存档</option><option value="imported">手动导入的副本</option></select></div><div class="save-select-wrap slot-select-wrap"><label for="slot-select">当前存档</label><select id="slot-select" aria-describedby="save-sync-hint"><option value="">正在查找存档…</option></select></div><button id="refresh-button" class="icon-button" type="button" title="重新读取存档" aria-label="重新读取存档"><span aria-hidden="true">↻</span></button></div>
+          <div class="save-import"><button id="import-save-button" class="subtle-button" type="button">打开存档文件</button><input id="import-save-input" type="file" accept=".sav" hidden><p>仅读取到本机收藏助手，不改写游戏存档。<br>支持主线 .sav 文件，最大 32 MB；重开会更新同槽位副本。</p></div>
           <div class="save-meta" id="save-meta"><span>等待读取</span></div>
-          <div class="save-footer"><span id="save-sync-hint"><span class="tiny-diamond" aria-hidden="true">◆</span> 游戏内保存后自动更新 · 不读取游戏内存</span><span id="last-updated">尚未同步</span></div>
+          <div class="save-footer"><span><span class="tiny-diamond" aria-hidden="true">◆</span><span id="save-sync-hint">游戏内保存后自动更新 · 不读取游戏内存</span></span><span id="last-updated">尚未同步</span></div>
         </section>
 
         <div id="error-banner" class="banner error-banner" role="alert" hidden></div>

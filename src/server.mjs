@@ -1,7 +1,8 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { ROOT } from './config.mjs';
+import { ASSET_ROOT } from './config.mjs';
+import { importSave, MAX_IMPORT_BYTES } from './imported-saves.mjs';
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 const STATIC = new Map([['/', 'index.html'], ['/index.html', 'index.html'], ['/styles.css', 'styles.css'], ['/app.js', 'app.js'], ['/style.css', 'style.css']]);
 function json(res, status, value) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(value)); }
@@ -32,6 +33,22 @@ export function createServer(tracker, config) {
     if (req.headers.origin && ![localOrigin, `http://localhost:${config.port}`].includes(req.headers.origin)) return json(res, 403, { error: 'Foreign origin rejected' });
     try {
       const url = new URL(req.url, localOrigin);
+      if (url.pathname === '/api/import' && req.method === 'POST') {
+        if (req.headers['content-type']?.split(';')[0] !== 'application/octet-stream') return json(res, 415, { error: '需要二进制存档文件（application/octet-stream）。' });
+        if (Number(req.headers['content-length']) > MAX_IMPORT_BYTES) return json(res, 413, { error: '存档文件不能超过 32 MB。' });
+        const chunks = []; let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > MAX_IMPORT_BYTES) return json(res, 413, { error: '存档文件不能超过 32 MB。' });
+          chunks.push(chunk);
+        }
+        const imported = await importSave(Buffer.concat(chunks), url.searchParams.get('name') || 'save.sav', tracker.importDirectory);
+        return json(res, 200, await tracker.setSource('imported', imported.slotId));
+      }
+      if (url.pathname === '/api/source' && req.method === 'POST') {
+        if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'JSON required' });
+        return json(res, 200, await tracker.setSource((await body(req)).source));
+      }
       if (url.pathname === '/api/status' && req.method === 'GET') {
         const state = await tracker.refresh(url.searchParams.get('refresh') === '1');
         const requested = url.searchParams.get('slot');
@@ -57,7 +74,7 @@ export function createServer(tracker, config) {
         req.on('close', () => { clients.delete(res); clearInterval(heartbeat); }); return;
       }
       if (req.method === 'GET' && STATIC.has(url.pathname)) {
-        const file = STATIC.get(url.pathname), bytes = await fs.readFile(path.join(ROOT, 'web', file));
+        const file = STATIC.get(url.pathname), bytes = await fs.readFile(path.join(ASSET_ROOT, 'web', file));
         res.setHeader('Content-Type', MIME[path.extname(file)]); return res.end(bytes);
       }
       json(res, 404, { error: 'Not found' });

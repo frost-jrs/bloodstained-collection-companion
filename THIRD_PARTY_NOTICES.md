@@ -15,3 +15,10 @@ DLC classification is derived from **True Randomization**, copyright (c) 2025 La
 - Source snapshot: `data/upstream/TrueRandomization.Item.py`
 
 Both complete MIT notices are retained with the corresponding source snapshots and must accompany redistributed copies or substantial portions of these materials. See [`data/SOURCES.md`](data/SOURCES.md) for provenance and limits on collection-rate interpretation. Original Bloodstained game content and trademarks belong to their respective rights holders.
+
+## Windows executable runtime
+
+The Windows EXE embeds the Node.js runtime, copyright Node.js contributors, under the MIT License and the component licenses included in Node's complete LICENSE file. The build obtains the LICENSE for the exact runtime version. The complete notice is embedded as `licenses/Node-LICENSE.txt`, released into the per-user application cache, and included separately in the release ZIP. Preserve this complete notice when redistributing the executable.
+
+- Node.js source and complete licenses: https://github.com/nodejs/node
+- SEA resource injection uses **postject**, copyright (c) 2022 Postman, Inc., under the MIT License: https://github.com/nodejs/postject. It is a build dependency and is not bundled as an application runtime module.

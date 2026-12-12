@@ -27,6 +27,8 @@
     page: "collection",
     toastTimer: null,
     initialComplete: false,
+    currentSource: "game",
+    actionInProgress: false,
   };
 
   function element(tag, className, text) {
@@ -96,18 +98,21 @@
   function setConnection(connected) {
     state.connected = connected;
     $("connection").className = `connection${connected ? "" : " disconnected"}`;
-    $("connection-text").textContent = connected ? "存档监听中" : state.initialComplete ? "等待重新连接" : "正在连接";
+    $("connection-text").textContent = connected ? state.currentSource === "imported" ? "本机副本已连接" : "存档监听中" : state.initialComplete ? "等待重新连接" : "正在连接";
   }
 
   function setLoading(loading) {
-    state.loading = loading;
-    $("refresh-button").disabled = loading;
-    $("refresh-button").classList.toggle("busy", loading);
-    $("slot-select").disabled = loading;
-    $("collection-content").setAttribute("aria-busy", String(loading));
+    state.loading = loading || state.actionInProgress;
+    $("refresh-button").disabled = state.loading;
+    $("refresh-button").classList.toggle("busy", state.loading);
+    $("slot-select").disabled = state.loading || !state.status?.slots?.length;
+    $("source-select").disabled = state.loading;
+    $("import-save-button").disabled = state.loading;
+    $("collection-content").setAttribute("aria-busy", String(state.loading));
   }
 
   async function requestStatus(slot = state.selectedSlot, { quiet = false, force = false } = {}) {
+    if (state.actionInProgress) return;
     const requestId = ++state.requestId;
     if (!quiet) setLoading(true);
     const controller = new AbortController();
@@ -138,6 +143,7 @@
     if (!payload || typeof payload !== "object") throw new Error("本地服务返回了无效数据");
     const previousSignature = state.snapshot ? `${state.snapshot.slotId}|${state.snapshot.modifiedAt}` : "";
     state.status = payload;
+    state.currentSource = payload.currentSource || payload.source || state.currentSource;
     state.initialComplete = true;
     state.error = payload.error ? printable(payload.error) : "";
     state.selectedSlot = payload.selectedSlot || payload.snapshot?.slotId || state.selectedSlot;
@@ -178,6 +184,10 @@
 
   function renderSave() {
     renderSlots();
+    $("source-select").value = state.currentSource;
+    $("source-select").disabled = state.loading;
+    $("save-sync-hint").textContent = state.currentSource === "imported" ? "正在查看导入副本 · 游戏保存后请重新打开文件以更新" : "游戏内保存后自动更新 · 不读取游戏内存";
+    if (state.connected) setConnection(true);
     const snapshot = state.snapshot;
     const meta = $("save-meta");
     meta.replaceChildren();
@@ -425,7 +435,7 @@
     $("list-footer").hidden = filtered.length === 0;
     if (!state.snapshot) {
       $("empty-title").textContent = state.error ? "存档暂时无法读取" : "还没有可显示的存档";
-      $("empty-description").textContent = state.error ? "上方显示了具体原因。确认本地服务正在运行后，点击存档旁的刷新按钮重试。" : "请先在游戏中完成一次保存；也可通过启动参数指定存档目录。";
+      $("empty-description").textContent = state.error ? "上方显示了具体原因。可点击“打开存档文件”读取主线存档，或选择自动来源后刷新。" : "请先在游戏中完成一次保存，或点击“打开存档文件”选择主线 .sav 存档；无需安装游戏。";
       $("clear-filters").hidden = true;
     } else {
       const isComplete = state.filter === "missing" && !state.query && state.category === "all" && counts.unknown === 0;
@@ -473,6 +483,51 @@
     } finally { setLoading(false); }
   }
 
+  async function actionResponse(response) {
+    let payload;
+    try { payload = await response.json(); } catch { throw new Error(`本机服务返回了无效响应（HTTP ${response.status}）`); }
+    if (!response.ok) throw new Error(payload.error ? printable(payload.error) : `HTTP ${response.status}`);
+    return payload;
+  }
+
+  async function selectSource(source) {
+    if (state.actionInProgress || source === state.currentSource) return;
+    state.actionInProgress = true;
+    ++state.requestId;
+    setLoading(true);
+    try {
+      const response = await fetch("/api/source", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source }) });
+      applyStatus(await actionResponse(response));
+    } catch (error) {
+      state.error = `切换存档来源失败：${error.message}`;
+      render();
+      showToast("未能切换来源，已保留原有数据。");
+    } finally { state.actionInProgress = false; setLoading(false); }
+  }
+
+  async function importSave(file) {
+    if (!file || state.actionInProgress) return;
+    state.actionInProgress = true;
+    ++state.requestId;
+    setLoading(true);
+    try {
+      if (!/\.sav$/i.test(file.name)) throw new Error("请选择 .sav 存档文件，工具会验证是否为受支持的主线存档。");
+      if (file.size > 32 * 1024 * 1024) throw new Error("文件超过 32 MB，请确认选择的是主线存档。");
+      if (file.size === 0) throw new Error("文件为空，请选择有效的主线存档。");
+      const response = await fetch(`/api/import?name=${encodeURIComponent(file.name)}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+      applyStatus(await actionResponse(response));
+      showToast("存档副本已在本机打开。游戏保存后，请重新打开文件以更新。");
+    } catch (error) {
+      state.error = `打开存档失败：${error.message}`;
+      render();
+      showToast("未能打开存档，已保留原有数据。");
+    } finally {
+      $("import-save-input").value = "";
+      state.actionInProgress = false;
+      setLoading(false);
+    }
+  }
+
   function exportSnapshot(format) {
     if (!state.snapshot || state.stale) return;
     const slot = state.snapshot.slotId || state.selectedSlot;
@@ -505,6 +560,9 @@
 
   $("refresh-button").addEventListener("click", () => requestStatus(state.selectedSlot, { force: true }));
   $("slot-select").addEventListener("change", (event) => selectSlot(event.target.value));
+  $("source-select").addEventListener("change", (event) => selectSource(event.target.value));
+  $("import-save-button").addEventListener("click", () => $("import-save-input").click());
+  $("import-save-input").addEventListener("change", (event) => importSave(event.target.files?.[0]));
   $("search-input").addEventListener("input", (event) => { state.query = event.target.value; state.visibleLimit = 150; state.expanded.clear(); renderCollections(); });
   $("category-select").addEventListener("change", (event) => setCategory(event.target.value));
   $("show-dlc").addEventListener("change", (event) => { state.showDlc = event.target.checked; state.visibleLimit = 150; state.expanded.clear(); renderCollections(); });

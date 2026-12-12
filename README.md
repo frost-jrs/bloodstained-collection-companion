@@ -1,158 +1,187 @@
 # 赤痕：夜之仪式 · 收藏助手
 
-一个只读、离线运行的存档收藏查看器。当前版本 **0.1.1** 使用 Node.js 22+ 和浏览器，不需要 npm 包、Python、管理员权限，也不需要将 DLL 或 PAK 放入游戏目录。支持从玩家自己的游戏生成中文目录和原生计数字段；开发时验证的版本含 **946 条物品数据、938 个游戏中文名称**。
+一个只读、离线运行的存档收藏查看器。**v0.2.0 提供独立 Windows EXE，无需安装 Node.js、npm、Python 或 Visual C++ 运行库。** 有兼容的主线存档即可查看缺少的物品、装备和碎片，无需安装游戏或向游戏目录放入 DLL / PAK。
 
-第一版是与游戏并行运行的本地工具：解析存档中的物品、装备和碎片证据，列出缺失项，游戏保存后自动刷新。游戏内浮窗、内存读取和地图标记尚未实现。
+支持 **Windows 10 / 11 x64 + 系统浏览器**。界面为中文；没有游戏时使用内置的 **938 条开源英文目录**。兼容的本机 Steam 游戏可提供中文物品名和原生计数字段；开发时验证的物品表含 946 条物品数据、938 个中文名称。游戏内浮窗、内存读取和地图标记尚未实现。
 
-## 快速启动
+## 下载与启动：推荐 EXE
 
-适用于 Windows；需要安装 **[Node.js 22+](https://nodejs.org/)**、游戏，以及至少一个主线存档。工程可以放在任意目录，无需 `npm install`、修改源码或填写开发者的安装路径。
+从 **[最新 Release](https://github.com/frost-jrs/bloodstained-collection-companion/releases/latest)** 下载：
+
+- **[BloodstainedCollectionCompanion-win-x64.exe](https://github.com/frost-jrs/bloodstained-collection-companion/releases/latest/download/BloodstainedCollectionCompanion-win-x64.exe)**：单个可执行文件，直接运行。
+- **[BloodstainedCollectionCompanion-win-x64.zip](https://github.com/frost-jrs/bloodstained-collection-companion/releases/latest/download/BloodstainedCollectionCompanion-win-x64.zip)**：包含相同 EXE、说明和许可，先解压再运行。
+- **[SHA256SUMS.txt](https://github.com/frost-jrs/bloodstained-collection-companion/releases/latest/download/SHA256SUMS.txt)**：校验清单。运行 `Get-FileHash .\BloodstainedCollectionCompanion-win-x64.exe -Algorithm SHA256`，与清单中对应值比较。
+
+仓库的 **Code → Download ZIP** 和 Release 中的 **Source code** 是源码包；普通使用请选择 EXE 或发行 ZIP。
+
+升级前请在旧版本的启动窗口按 **Ctrl+C** 停止服务，再启动新版，避免浏览器继续连接旧界面。
+
+1. 双击 **`BloodstainedCollectionCompanion-win-x64.exe`**，浏览器会打开 **http://127.0.0.1:18766**。保留启动窗口。
+2. 点击 **“打开存档文件”**，选择主线 `.sav`。文件可以保留任意备份名称；程序通过内容验证真实的 `Story_Slot` 主线结构，单文件上限 **32 MB**。经典模式、系统配置及不兼容或损坏的文件会被拒绝。
+3. 查看“未收集”，按类别、中英文名称或物品 ID 搜索，也可切换已收集、待确认或全部。DLC 默认隐藏。
+4. 用 **JSON / CSV** 导出完整目录和状态列；导出不受页面当前筛选影响。
+5. 在启动窗口按 **Ctrl+C** 退出。关闭浏览器不会停止服务；再次启动会打开已有服务。
+
+程序仅读取所选原文件，将验证后的副本保存在本机数据目录，**不改写游戏存档、不上传到外网**。重复打开同一槽位会更新工具自己的副本；游戏保存后，请再次打开文件更新该副本。
+
+本机有游戏存档时，可将“存档来源”切换为 **“自动读取游戏存档”**；此来源在游戏落盘后自动刷新。`Story_Slot0` 对应游戏第一个主线槽位，`Story_Slot1` 对应第二个。没有本机主线存档时，启动会恢复已有导入副本。尚未保存到磁盘的拾取变化不会立即显示。
+
+程序目前未做代码签名，Windows 可能显示发布者或信誉提示。请从本仓库 Release 获取并核对校验值；不建议关闭或绕过系统安全设置。Windows ARM、32 位 Windows、macOS 和 Linux 不属于当前 EXE 支持范围。
+
+## 中文目录与本机游戏
+
+没有游戏时仍可解析兼容存档，界面保持中文，物品名使用内置英文目录。原生计数候选字段需要本机游戏物品表。
+
+启动默认自动检测 Steam 安装位置、各盘游戏库和本游戏安装记录，再从你自己的游戏生成中文目录。游戏装在其他盘或自建 Steam 库也可被发现；失败时保留诊断并继续使用英文目录。生成的游戏数据仅保存在本机，不随公开仓库或 EXE 分发。
+
+自动定位失败、非 Steam 安装或游戏更新后，在 EXE 所在目录打开 PowerShell：
 
 ```powershell
-git clone https://github.com/frost-jrs/bloodstained-collection-companion.git
-cd bloodstained-collection-companion
+.\BloodstainedCollectionCompanion-win-x64.exe doctor
+.\BloodstainedCollectionCompanion-win-x64.exe setup
 ```
 
-没有安装 Git 时，也可以在 GitHub 仓库页面选择 **Code → Download ZIP**，解压后启动。
-
-1. 在克隆或解压后的目录双击 **`start.cmd`**。
-2. 服务启动后会自动打开浏览器，地址为 **http://127.0.0.1:18766**。
-3. 选择要查看的主线槽位。`Story_Slot0` 对应游戏中的第一个存档槽位，`Story_Slot1` 对应第二个。
-4. 默认范围为“游戏计数候选”，查看“缺失”，按类别或中英文名称、内部 ID 搜索；可以切换为已获得、证据不足或全部。DLC 默认隐藏，可自行勾选；要查看隐藏、派生技能等完整数据，切换到“全部目录”。
-5. 游戏中保存后，工具通常在数秒内读取新存档。游戏未落盘的拾取变化不会立即显示。
-6. 使用页面导出按钮保存 JSON 或 CSV。导出完整目录（包含状态列），不受页面当前筛选影响。关闭浏览器不会停止服务；在启动窗口按 **Ctrl+C** 退出。重复启动会打开已有服务。
-
-首次启动会自动查找 Windows 上 Steam 的安装位置、各个游戏库和本游戏的安装记录，然后从你自己的游戏生成中文名称及计数标志。游戏装在其他盘或自建 Steam 库也可以被发现。生成数据保存在工程的 `data/local-game/` 中；不会上传，也不随公开仓库分发。未找到游戏或导入失败时，工具仍可使用仓库自带的开源英文目录，诊断信息会说明原因；此时无法提供本地游戏的中文名和原生计数候选标志。
-
-工程已在 Node.js 24 上验证。启动脚本从 PATH 查找 Node.js；安装后若仍提示找不到 `node`，重新打开终端或启动窗口。也可将自行下载的 Windows 便携版 Node 放在工程的 `runtime/node/node.exe`。当前自动定位针对 Windows 和 Steam；其他平台或商店可按下方说明手动选择目录，资源与存档格式仍须兼容。
-
-### 命令行
-
-在工程目录打开 PowerShell：
+手动指定目录时，在 Steam 库中右键游戏 → **管理 → 浏览本地文件**，复制安装根目录；其他商店从启动器查找。然后执行：
 
 ```powershell
-node src/cli.mjs slots
-node src/cli.mjs serve
-node src/cli.mjs doctor
-node src/cli.mjs setup
-node src/cli.mjs serve --port 18767 --slot Story_Slot1
-node src/cli.mjs scan --slot Story_Slot0 --format json
-node src/cli.mjs scan --slot Story_Slot0 --format csv --out .\collection.csv
-node --test
+$gameDir = Read-Host '粘贴你的游戏安装根目录'
+.\BloodstainedCollectionCompanion-win-x64.exe setup --game-dir "$gameDir"
 ```
 
-`npm start` 也可以启动本地服务。`doctor` 只检查并显示 Node、配置、Steam 游戏定位、存档和本地目录状态，不提取资源。`setup` 自动查找游戏并生成或重新生成目录；日常使用只需启动服务。首次 `serve` 或 `scan` 也会在缺少本地目录时尝试自动生成。
+应选择包含 `BloodstainedRotN` 子目录的目录。显式路径的 `setup` 成功后会将其保存到本机 `config.json`，保留其他字段，以后无需重复输入。生成完成后重启助手。
 
-导出命令不覆盖已有文件；改用新的文件名即可。不允许导出到存档目录或以 `.sav` 为扩展名。
+导入器只读原版 PAK 索引、物品表和字符串表，不修改游戏；当前支持已验证的 UE4.22 / 未加密 PAK v8 / zlib 格式，不合并第三方 mods 重写的物品表。格式不兼容时停止提取并回退英文目录。Steam 与 Epic 可能共用默认存档目录，本工具不能仅凭槽位判断它来自哪个商店，请核对角色内容。
 
-## 存档与配置
+## 数据目录与配置
 
-默认存档位置：
+EXE 的用户数据位于：
 
 ```text
-%LOCALAPPDATA%\BloodstainedRotN\Saved\SaveGames
+%LOCALAPPDATA%\BloodstainedCollectionCompanion\
+├── config.json           可选用户配置
+├── data\local\imports\   导入存档副本，同槽位更新
+├── data\local-game\      本机生成的中文目录和原始计数标志
+└── app\版本-payloadHash\ 经校验释放的程序资源缓存
 ```
 
-默认无需创建配置文件。`gameDirectory` 为 `null` 时自动检测 Steam 安装；默认存档位置由当前 Windows 用户的 `%LOCALAPPDATA%` 决定。首次导入目录时只读取选定的游戏资源；日常刷新只读取存档和已生成目录。Steam 与 Epic 版本可能共用上述存档目录，本工具不能仅凭槽位文件判断它来自哪个商店。切换商店或备份存档时请确认槽位内容。
+移动或升级 EXE 不会覆盖用户数据。首次启动释放内嵌资源到版本缓存，不需要下载运行时。可用 **`BLOODSTAINED_APP_HOME`** 环境变量为 EXE 指定另一数据根。源码运行时数据根仍为工程目录。
 
-要更改配置，将 `config.example.json` 复制为 `config.json` 后编辑，再重启服务。字段说明：
-
-| 字段 | 用途 |
-| --- | --- |
-| `saveDirectory` | 存档目录，支持 `%LOCALAPPDATA%` 等环境变量；相对路径以工程目录为基准 |
-| `slot` | 启动时选择的槽位，例如 `Story_Slot0`；不存在时选择最近修改的主线槽位 |
-| `port` | 本地服务端口，默认 18766 |
-| `pollIntervalMs` | 轮询时间，默认 1500 ms，最短 300 ms |
-| `gameDirectory` | 游戏目录；默认 `null` 自动检测 Steam，也可指定自己的目录；相对路径以工程目录为基准 |
-| `autoImport` | 默认 `true`：首次启动自动导入，检测到原版 PAK 大小/修改时间变化时重新生成；设为 `false` 可关闭自动导入，保留手动 `setup` |
-| `catalogOverrides` | 可选中文名、说明、范围覆盖文件，相对于工程目录 |
-| `locationData` | 可选获取位置提示文件，相对于工程目录 |
-
-示例：
+默认游戏存档目录为 `%LOCALAPPDATA%\BloodstainedRotN\Saved\SaveGames`。无需创建配置文件即可使用；要修改设置，在数据根创建 `config.json`，只填写要覆盖的字段，然后重启：
 
 ```json
 {
   "slot": "Story_Slot1",
-  "catalogOverrides": "data/catalog-overrides.example.json",
-  "locationData": "data/locations.example.json"
+  "port": 18767,
+  "autoImport": true
 }
 ```
 
-示例文件中的覆盖名和位置提示只是演示；默认显示本地游戏中文资源的名称。正式补充数据时复制成自己的文件、核对游戏译名，保持内部 `id` 不变。默认不加载示例位置，不会生成虚构的地图坐标。
+| 字段 | 用途 |
+| --- | --- |
+| `saveDirectory` | 自动来源的存档目录；支持 `%LOCALAPPDATA%` 等环境变量 |
+| `slot` | 初始槽位；不存在时选择最近修改的主线槽位 |
+| `port` | 本地服务端口，默认 18766 |
+| `pollIntervalMs` | 自动来源轮询时间，默认 1500 ms，最短 300 ms |
+| `gameDirectory` | 游戏根目录；默认 `null` 自动检测 Steam |
+| `autoImport` | 默认 `true` 自动准备中文目录；设为 `false` 后仍可手动 `setup` |
+| `catalogOverrides` | 可选名称、说明、范围覆盖文件 |
+| `locationData` | 可选获取位置提示文件 |
 
-游戏路径的优先级为 **`--game-dir` 参数 → `BLOODSTAINED_GAME_DIR` 环境变量 → `config.json` → Steam 自动检测**。配置文件中的相对路径按工程目录解释，移动工程或从其他目录运行时无需修改源码。
+**EXE 相对配置路径以数据根为基准；源码模式以工程根为基准。** 名称覆盖和位置扩展示例在源码 `data/` 中，使用前复制为自己的文件并核对；默认不加载示例位置，不生成虚构地图坐标。
 
-### 自动定位失败或游戏更新
+游戏定位优先级为 **`--game-dir` → `BLOODSTAINED_GAME_DIR` → `config.json` → Steam 自动检测**。本机提取的游戏资源和私人存档不得作为开源素材分发。
 
-先查看诊断，再尝试自动生成目录；游戏更新后也可运行 `setup` 重新导入：
+### EXE 命令行
+
+在 EXE 所在目录打开 PowerShell：
 
 ```powershell
-node src/cli.mjs doctor
-node src/cli.mjs setup
+.\BloodstainedCollectionCompanion-win-x64.exe help
+.\BloodstainedCollectionCompanion-win-x64.exe doctor
+.\BloodstainedCollectionCompanion-win-x64.exe serve --port 18767 --slot Story_Slot1
+.\BloodstainedCollectionCompanion-win-x64.exe slots
+.\BloodstainedCollectionCompanion-win-x64.exe scan --slot Story_Slot0 --format json
+.\BloodstainedCollectionCompanion-win-x64.exe scan --slot Story_Slot0 --format csv --out .\collection.csv
+.\BloodstainedCollectionCompanion-win-x64.exe setup
 ```
 
-如果使用非 Steam 安装、移动过游戏、或自动定位失败，可以手动选择游戏目录。Steam 用户在库中右键游戏 → **管理 → 浏览本地文件**，复制打开的目录地址；其他商店用户从相应启动器找到安装根目录。在工程目录运行下面的 PowerShell 命令，按提示粘贴你的目录：
+无参数运行相当于 `serve`，自动打开浏览器。`doctor` 只读检查环境、配置、游戏定位和存档，不提取资源。`slots` 和 `scan` 默认读取游戏存档目录；检查导入副本时可显式指定：
 
 ```powershell
-$gameDir = Read-Host '粘贴游戏安装目录（从 Steam 的“管理 → 浏览本地文件”获取）'
-node src/cli.mjs setup --game-dir "$gameDir"
+$importDir = Join-Path $env:LOCALAPPDATA 'BloodstainedCollectionCompanion\data\local\imports'
+.\BloodstainedCollectionCompanion-win-x64.exe scan --save-dir "$importDir" --slot Story_Slot0 --format csv --out .\imported-collection.csv
 ```
 
-应选择包含 `BloodstainedRotN` 子目录的游戏安装根目录。显式指定路径的 `setup` 成功后会将其保存到本机 `config.json`，以后启动无需重复输入；游戏迁移后重新运行即可。已有配置的其他字段会保留。高级用法仍兼容 `node scripts/extract-game-catalog.mjs`：不带参数时自动定位，也可以将自己的游戏目录作为第一个参数。
-
-导入器只读扫描原版 PAK 索引、提取物品表和字符串表，不读取或改写存档。完成后重启收藏助手。当前支持已经验证的 UE4.22 / 未加密 PAK v8 / zlib 格式；格式不兼容时会报错，不会尝试修改游戏。它不合并第三方 mods 目录中重写的物品表。
-
-本机生成数据位于 `data/local-game/`，已从版本控制排除。迁移到另一台电脑时，直接克隆并启动，由新电脑从自己的游戏生成目录；如果没有兼容的游戏安装，仍可使用 938 条开源英文目录读取兼容存档。不要把提取出的游戏资源当作开源素材分发。
+若使用自定义数据根，请调整 `$importDir`。命令行导出不会覆盖已有文件，不允许写入当前存档目录或使用 `.sav` 扩展名。
 
 ## 如何理解收藏结果
 
-**筛选后的目录比例仍不等于已经验证的游戏原生收藏率。** 本机目录直接来自当前游戏的 `PB_DT_ItemMaster`，使用 `NotCountAsCompleteness` 区分计数候选，使用 `NotListedInArchive` 保留图鉴显示标志；DLC 判断合并 `IsDLC` 与开源项目可核实的补充信息。
+**工具目录比例不等于已验证的游戏原生收藏率。** 本机目录使用 `NotCountAsCompleteness` 筛选计数候选，保留 `NotListedInArchive` 图鉴标志，合并 `IsDLC` 与开源项目可核实的 DLC 信息。有本机字段时默认显示“游戏计数候选”；只有内置目录时显示“全部目录”。
 
-开发时验证的物品表共946行，其中706行标记计数候选（581条非碎片、125条碎片）。这些是该版本本地表的计数，不是所有玩家的统一分母；角色、DLC、游戏自身类别聚合与历史记录仍需对照。工具保留 `nativeCompletionVerified=false`，不据工具总百分比判断成就是否应触发。
+开发时验证的游戏表共 946 行，其中 706 行标记为计数候选（581 条非碎片、125 条碎片）。这不是所有版本、角色和 DLC 的统一分母；类别聚合与历史记录仍需对照。工程保持 `nativeCompletionVerified=false`，不能据工具总比例判断成就是否应触发。
 
-- **已获得**：存档中存在支持曾获得的库存/碎片记录。当前数量为零时也可能已获得。
-- **缺失**：当前受支持存档中没有对应获得证据，表示该目录候选尚未确认收集；不代表每条都是当前角色或当前 DLC 可获得的必需品。
-- **证据不足**：存在图鉴揭示、特殊角色、或无法可靠判断的记录。不会将其静默计入已获得。
-- **持有数量**与**曾获得**分别呈现。合成、出售、消耗后不能只用数量判断。
-- 普通物品的历史记录、碎片记录、图鉴揭示不采用统一字符串搜索。具体证据会随条目一起导出，便于复核。
-- 优先适用于 Miriam 的正常主线存档。其他角色、随机模式、经过编辑器修改的存档可能缺少正常收集语义，界面会保留警告。
-- 本机目录优先显示游戏中文名和说明，并保留英文名称与内部 ID。缺少本地导入数据时使用开源英文目录。跨版本名称变化不影响内部 ID 的证据匹配；UE4 FName 大小写差异已处理。
+- **已收集**：有库存、历史获得或碎片记录支持；当前数量为零也可能曾获得。
+- **未收集**：存档缺少对应获得证据；不表示每一项都是当前角色或 DLC 必需品。
+- **待确认**：图鉴揭示、特殊角色或其他证据不足的记录，不静默算作已收集。
+- **持有数量**和**曾获得**分别呈现；合成、出售或消耗后不能只凭数量判断。
+- 历史记录、碎片持有与图鉴揭示采用各自的结构解析和证据规则，详情与导出保留证据。
+- 优先适用于 Miriam 正常主线存档；其他角色、随机模式或编辑过的存档可能缺少正常收集语义，会保留警告。
+- 本机目录优先显示游戏中文名，保留英文名与内部 ID。跨版本名称变化不影响内部 ID 匹配，UE4 FName 大小写差异已处理。
 
-完整来源和可信范围见 [data/SOURCES.md](data/SOURCES.md)，第三方许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+来源与可信范围见 [data/SOURCES.md](data/SOURCES.md)，第三方许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-## 运行与故障处理
+## 常见问题
 
-- **没有存档**：在游戏中实际保存一次；本工具只列出 `Story_Slot*.sav`，不会把经典模式、系统配置当主线角色。
-- **没有立即刷新**：先在游戏保存，再点击手动刷新。服务按落盘文件的修改时间/大小检测，并在读取中发生替换时重试。
-- **解析报错**：保留最近成功的数据并显示错误/过期提示，不会修改或修复原存档。新版本格式变化时应先更新解析器。
-- **端口占用**：检查是否已有启动窗口；打开现有地址，或在 PowerShell 中运行 `node src/cli.mjs serve --port 18767`。
-- **脚本无法运行**：双击 `start.cmd`；它只为当前 PowerShell 进程设置执行方式，不改系统永久执行策略。
-- **Node 不可用**：执行 `node --version`，需要 22 以上。工程无 npm 依赖；不需要运行 `npm install`。
-- **没有中文名或找不到游戏**：运行 `node src/cli.mjs doctor` 查看定位结果，再运行 `node src/cli.mjs setup`；仍无法定位时，按上方提示手动选择自己的游戏目录。
-- **游戏更新或名称/范围异常**：重新运行上面的本地目录导入命令，再重启服务。新增版本未被验证时保留旧目录，勿将旧目录百分比作为新版本游戏统计。
-- **关闭工具**：在启动窗口按 Ctrl+C。删除工程即可移除工具，无游戏目录文件需要卸载。
+- **没有游戏或自动存档**：点击“打开存档文件”选择主线 `.sav`；无需配置游戏路径。
+- **导入后没有刷新**：正在查看本机副本，游戏保存后要重新打开文件；只有自动来源监听游戏目录变化。
+- **解析报错**：工具保留最近成功快照并显示错误，不修复或修改原件；新存档格式需要更新解析器。
+- **没有中文物品名**：界面中文与物品名称不同；运行 `doctor` 检查本机游戏，再按上述步骤运行 `setup`。
+- **端口占用**：检查已有助手窗口；也可使用 `serve --port 18767`。
+- **浏览器没有自动打开**：保留启动窗口，手动访问打印的本地地址；需要可用的系统浏览器。
+- **游戏更新后目录异常**：运行 `setup` 后重启；勿将旧目录比例当作新版本游戏统计。
+- **卸载**：停止程序并删除 EXE；要清除配置、副本和缓存时，再删除上述专属数据目录。游戏目录没有本工具的安装文件。
 
-服务只监听 `127.0.0.1`，拒绝其他网页来源的 API 请求；不上传存档、不访问外网。所有存档通过只读句柄打开，工具不提供修改存档 API。
+服务只监听 `127.0.0.1`，拒绝外部网页来源的 API 请求；运行时不连接外网、不上传存档。原存档以只读方式打开；写入仅发生在工具自己的副本、配置、生成目录和缓存中。
+
+## 从源码运行
+
+开发者可使用 **[Node.js 22+](https://nodejs.org/)**：
+
+```powershell
+git clone https://github.com/frost-jrs/bloodstained-collection-companion.git
+cd bloodstained-collection-companion
+node src/cli.mjs serve --open true
+```
+
+也可双击源码包的 **`start.cmd`**，或运行 `npm start`。源码没有生产 npm 依赖，不必 `npm install`；构建 EXE 的开发依赖单独安装。启动脚本从 PATH 查找 Node，也支持便携版 `runtime/node/node.exe`。源码中的配置、`data/local/imports/` 与 `data/local-game/` 均位于工程根。
+
+```powershell
+node src/cli.mjs help
+node src/cli.mjs doctor
+node src/cli.mjs setup
+node src/cli.mjs scan --slot Story_Slot0 --format json
+npm test
+```
+
+手动指定游戏目录时同样用 `Read-Host` 获取路径，然后运行 `node src/cli.mjs setup --game-dir "$gameDir"`。构建独立 EXE、离线构建与发布校验见 **[docs/BUILDING.md](docs/BUILDING.md)**。
 
 ## 开发与扩展
 
 ```text
-src/gvas.mjs              UE4 GVAS与混淆格式解析，带边界校验
-src/bloodstained-save.mjs 游戏专用库存、碎片、历史证据解析
-src/catalog.mjs           本机中文目录优先、开源目录回退、覆盖与位置导入
-src/collection.mjs        证据合并、状态判定、统计
-src/file-provider.mjs     文件存档数据源与一致性检查
-src/tracker.mjs           自动刷新与上次成功快照
-src/server.mjs            本地HTTP、SSE事件、JSON/CSV导出
-src/cli.mjs               命令行入口
-web/                      浏览器界面
-scripts/extract-game-catalog.mjs  零第三方依赖的本地PAK/UAsset目录导入
-data/                     开源离线目录、固定源数据、扩展数据示例
-data/local-game/           本机生成中文目录与原始标志（不提交/分发）
-tests/                    解析、收藏语义与接口测试
-docs/ARCHITECTURE.md       扩展接口和后续版本设计
+src/gvas.mjs              GVAS 与混淆格式解析、边界校验
+src/bloodstained-save.mjs 库存、碎片与历史获得解析
+src/catalog.mjs           本机中文目录、内置目录与扩展数据
+src/collection.mjs        证据合并、收藏状态与统计
+src/file-provider.mjs     文件数据源与读取一致性检查
+src/imported-saves.mjs    验证存档、保存本机副本
+src/tracker.mjs           来源切换、自动刷新与快照
+src/server.mjs            本地 HTTP、SSE、导入与导出
+web/                      中文浏览器界面
+scripts/build-exe.mjs     Windows SEA 构建与发行包
+scripts/sea-bootstrap.cjs 内嵌资源校验与 ESM 启动
+tests/                    解析、收藏语义、接口与打包测试
 ```
 
-后续开发推荐顺序：先对照游戏界面验证各类别原生统计和模式/DLC规则，再实现获取位置数据库，最后接入 UE4 游戏内桥接与浮窗。业务层不依赖文件来源，`FileSaveProvider` 可以替换为接收游戏内桥接数据的 provider；网页 API 与收藏逻辑可继续使用。
+收藏层与数据来源分离，后续游戏内桥接 provider 可继续复用收藏判断与网页 API。建议先验证原生类别分母和模式 / DLC 规则，再补充位置数据库，最后接入游戏内桥接、浮窗与地图标记。接口与约束见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；这些后续功能当前尚未实现。
 
-本项目代码 MIT。游戏及商标归原权利人所有，工程不分发游戏 PAK、贴图或存档。
+本项目代码采用 MIT 许可。游戏及商标归原权利人所有，发行包不包含游戏 PAK、贴图或私人存档。

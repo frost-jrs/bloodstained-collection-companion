@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { ROOT, VERSION } from './config.mjs';
+import { ROOT, VERSION, ASSET_ROOT, PACKAGED } from './config.mjs';
 import { discoverGameDirectory, isGameDirectory } from './game-discovery.mjs';
 import { resolveGameInstallation } from './game-installation.mjs';
 
@@ -61,10 +61,10 @@ export async function diagnose(config, { root = ROOT, discover = discoverGameDir
   if (detected && catalog && samePath(detected, catalog.source.game)) {
     try { cacheMatchesGame = JSON.stringify(await gamePakSignature(detected)) === JSON.stringify(catalog.source.paks); } catch { /* Report an unusable cache. */ }
   }
-  return { version: VERSION, node: process.version, platform: process.platform, configDirectory: root,
+  return { version: VERSION, node: process.version, packaged: PACKAGED, platform: process.platform, configDirectory: root,
     game: { gameDirectory: detected || null, source: installation?.source || null, candidates: installation?.candidates || [], warnings: installation?.warnings || [], error: installationError },
     saves: { directory: config.saveDirectory, files: saveFiles, error: saveError },
-    catalog: { kind: catalog ? 'local-game' : 'open-source-fallback', path: catalog ? localCatalogPath(root) : path.join(root, 'data/catalog.json'), entries: catalog?.entries.length || null, cacheMatchesGame },
+    catalog: { kind: catalog ? 'local-game' : 'open-source-fallback', path: catalog ? localCatalogPath(root) : path.join(ASSET_ROOT, 'data/catalog.json'), entries: catalog?.entries.length || null, cacheMatchesGame },
     autoImport: config.autoImport,
   };
 }
