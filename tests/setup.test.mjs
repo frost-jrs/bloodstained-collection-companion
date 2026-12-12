@@ -38,6 +38,19 @@ test('config resolves relative paths from the checkout and honors CLI > environm
   assert.equal(cli.port,18767);assert.equal(cli.gameDirectorySource,'command-line');
   assert.equal(loadConfig({gameDirectory:null},{root,env}).gameDirectory,null);
 });
+test('save directory source compares resolved paths so an explicit default is still the default source',async t=>{
+  const {root,env,config}=await fixture(t);
+  assert.equal(config.saveDirectorySource,'default');
+  await fs.writeFile(path.join(root,'config.json'),JSON.stringify({saveDirectory:'%LOCALAPPDATA%/BloodstainedRotN/Saved/SaveGames'}));
+  assert.equal(loadConfig({}, {root,env}).saveDirectorySource,'default');
+  await fs.writeFile(path.join(root,'config.json'),JSON.stringify({saveDirectory:config.saveDirectory}));
+  assert.equal(loadConfig({}, {root,env}).saveDirectorySource,'default','the resolved default remains the default even when explicitly configured');
+  const custom=path.join(root,'isolated-preview-saves');
+  await fs.writeFile(path.join(root,'config.json'),JSON.stringify({saveDirectory:custom}));
+  assert.equal(loadConfig({}, {root,env}).saveDirectorySource,'configured');
+  assert.equal(loadConfig({saveDirectory:config.saveDirectory}, {root,env}).saveDirectorySource,'default');
+  assert.equal(loadConfig({saveDirectory:custom}, {root,env}).saveDirectorySource,'configured');
+});
 test('fresh checkout imports automatically, reuses matching data, and preserves manual config options', async t => {
   const {root,config}=await fixture(t),game=await fakeGame(root);let imports=0;
   const extractor=async(g,{outputDirectory,pakSignature})=>{

@@ -6,7 +6,9 @@
 
 解析器只处理字节和结构，游戏适配器解释字段，收藏层合并证据，provider负责来源与读一致性。后续游戏内插件不应直接改网页或复制收藏判定。
 
-`characters.mjs` 根据内部 `PlayerType` 提供角色身份，不能以昵称 `CharacterName` 判断角色。tracker 在列槽位时预读各槽位角色与模式，并按来源、大小和修改时间缓存元数据；单个无法解析的槽位保留独立错误，不阻止其他槽位显示。槽位与快照包含 `roleId`、`roleLabel`、`playerType`、`collectionSupported`。目前仅 Miriam 有完整收藏语义；其他角色仅输出库存/碎片中实际存在的条目，不从 Miriam 目录生成缺失项，也不把仅有累计记录的条目视为可用库存。
+`characters.mjs` 根据内部 `PlayerType` 提供角色身份，不能以昵称 `CharacterName` 判断角色。tracker 在列槽位时预读各槽位角色、模式与 `Info.Level` 等级，并按来源、大小和修改时间缓存元数据；单个无法解析的槽位保留独立错误，不阻止其他槽位显示。槽位与快照包含 `roleId`、`roleLabel`、`playerType`、`collectionSupported`、`level`。目前仅 Miriam 有完整收藏语义；其他角色仅输出库存/碎片中实际存在的条目，不从 Miriam 目录生成缺失项，也不把仅有累计记录的条目视为可用库存。
+
+v0.4.1 的状态包含 `saveDirectorySource`（default/configured/imported）和固定的 `gameSaveDirectorySource`，界面常驻显示实际来源路径。桌面隔离验证使用 `runtimeMode=test`，标题和页面同时显示测试预览标识；正常发行启动为 `normal`。测试进程和测试样本不应留作日常使用入口。
 
 ## 离线存档编辑（v0.4.0）
 

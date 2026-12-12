@@ -27,5 +27,6 @@ export function saveCharacterRole(save) {
 export function slotCharacterMetadata(save) {
   return { ...saveCharacterRole(save),
     character: save?.info?.characterName || '', mode: save?.info?.gameMode || null,
+    level: Number.isInteger(save?.info?.level) && save.info.level >= 0 ? save.info.level : null,
     metadataError: null };
 }

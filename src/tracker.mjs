@@ -13,7 +13,7 @@ export class CollectionTracker extends EventEmitter {
     super(); this.config = config; this.provider = provider; this.catalog = loadCatalog(config);
     this.importDirectory = config.importDirectory || path.join(ROOT, 'data/local/imports');
     this.providers = { game: provider, imported: new FileSaveProvider(this.importDirectory) };
-    this.state = { version: VERSION, source: 'game', saveDirectory: config.saveDirectory, slots: [], selectedSlot: config.slot, snapshot: null, error: null, checkedAt: null };
+    this.state = { version: VERSION, source: 'game', saveDirectory: config.saveDirectory, saveDirectorySource: config.saveDirectorySource || 'configured', gameSaveDirectorySource: config.saveDirectorySource || 'configured', slots: [], selectedSlot: config.slot, snapshot: null, error: null, checkedAt: null };
     this.fingerprint = ''; this.running = false; this.lastPayload = ''; this.slotMetadata = new Map();
     this.revision = 0; this.refreshPromise = null;
   }
@@ -45,7 +45,7 @@ export class CollectionTracker extends EventEmitter {
               if (!save.modifiedAt || save.modifiedAt === slot.modifiedAt) this.slotMetadata.set(cacheKey, { fingerprint, metadata });
               else this.slotMetadata.delete(cacheKey);
             } catch (error) {
-              metadata = { ...characterRole(null), character: '', mode: null, metadataError: errorMessage(error) };
+              metadata = { ...characterRole(null), character: '', mode: null, level: null, metadataError: errorMessage(error) };
               failures.set(slot.id, error); this.slotMetadata.set(cacheKey, { fingerprint, metadata });
             }
           }
@@ -89,6 +89,7 @@ export class CollectionTracker extends EventEmitter {
     if (source !== this.state.source) {
       this.revision++; this.provider = this.providers[source]; this.state.source = source;
       this.state.saveDirectory = source === 'imported' ? this.importDirectory : this.config.saveDirectory;
+      this.state.saveDirectorySource = source === 'imported' ? 'imported' : this.config.saveDirectorySource || 'configured';
       this.state.snapshot = null; this.state.slots = []; this.state.error = null; this.fingerprint = '';
     }
     if (slotId !== undefined && slotId !== this.state.selectedSlot) {

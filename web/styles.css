@@ -57,6 +57,14 @@ a {
 [hidden] {
   display:none!important
 }
+.save-location {
+  color:var(--muted);
+  font-size:11px;
+  line-height:1.8;
+  padding:10px 20px;
+  overflow-wrap:anywhere;
+  border-top:1px solid var(--border)
+}
 .visually-hidden {
   position:absolute;
   width:1px;

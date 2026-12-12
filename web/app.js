@@ -522,7 +522,8 @@
     for (const slot of slots) {
       const label = slot.name || slot.fileName || slot.id;
       const role = roleDisplay(slot);
-      const option = element("option", "", `${label} · ${role}${slot.mode ? ` · ${modeLabel(slot.mode)}` : ""}${slot.metadataError ? " · 读取异常" : ""}`);
+      const level = Number.isInteger(slot.level) ? ` · Lv.${slot.level}` : "";
+      const option = element("option", "", `${label} · ${role}${level}${slot.mode ? ` · ${modeLabel(slot.mode)}` : ""}${slot.metadataError ? " · 读取异常" : ""}`);
       if (slot.metadataError) option.title = slot.metadataError;
       option.value = slot.id;
       select.append(option);
@@ -533,6 +534,12 @@
 
   function renderSave() {
     renderSlots();
+    const testMode = state.status?.runtimeMode === "test";
+    $("test-mode-banner").hidden = !testMode;
+    const sourceKind = state.currentSource === "imported" ? "手动导入副本" : state.status?.saveDirectorySource === "configured" ? "自定义目录存档" : "本机默认游戏存档";
+    $("source-select").options[0].textContent = state.status?.gameSaveDirectorySource === "configured" ? "自定义目录存档" : "本机默认游戏存档";
+    const sourceFile = state.snapshot?.fileName || state.selectedSlot && `${state.selectedSlot}.sav` || "尚未选择槽位";
+    $("source-location").textContent = `${testMode ? "测试预览 · " : ""}当前读取：${sourceKind} · ${state.status?.saveDirectory || "目录尚未确定"} · ${sourceFile}`;
     $("source-select").value = state.currentSource;
     $("source-select").disabled = state.loading || state.editor.busy || state.editor.exporting;
     $("save-sync-hint").textContent = state.currentSource === "imported" ? "正在查看导入副本 · 游戏保存后请重新打开文件以更新" : "游戏内保存后自动更新 · 不读取游戏内存";

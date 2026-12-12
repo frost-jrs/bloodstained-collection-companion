@@ -10,8 +10,8 @@ import { exportRequest, validateExportPath, validateEditedSavePath } from './exp
 import { readBloodstainedSave } from '../src/bloodstained-save.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 
-const TITLE = '赤痕：夜之仪式 · 收藏助手';
 const smoke = process.env.BLOODSTAINED_DESKTOP_SMOKE === '1' && Boolean(process.env.BLOODSTAINED_APP_HOME);
+const TITLE = `${smoke ? '[测试预览] ' : ''}赤痕：夜之仪式 · 收藏助手`;
 const desktopHome = path.join(ROOT, 'desktop');
 fs.mkdirSync(desktopHome, { recursive: true });
 app.setPath('userData', desktopHome);
@@ -24,7 +24,7 @@ const report = (extra = {}) => {
   fs.writeFileSync(path.join(ROOT, 'desktop-smoke.json'), JSON.stringify({
     ready: Boolean(localUrl && window && !window.isDestroyed() && !stopping),
     url: localUrl?.replace(/\/$/, ''), pid: process.pid, version: VERSION, windowCount: BrowserWindow.getAllWindows().length,
-    isPackaged: app.isPackaged, userData: app.getPath('userData'), sessionData: app.getPath('sessionData'),
+    isPackaged: app.isPackaged, userData: app.getPath('userData'), sessionData: app.getPath('sessionData'), windowTitle: window?.getTitle(),
     secondInstanceCount, ...extra,
   }, null, 2));
 };
@@ -94,6 +94,7 @@ async function start() {
   }
   if (stopping) return;
   tracker = new CollectionTracker(config);
+  tracker.state.runtimeMode = smoke ? 'test' : 'normal';
   tracker.state.setup = setup;
   await tracker.start();
   if (stopping) { tracker.stop(); return; }
@@ -127,7 +128,7 @@ async function start() {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => { if (url !== localUrl && url !== `${origin}/index.html`) event.preventDefault(); });
   window.webContents.on('will-attach-webview', event => event.preventDefault());
-  window.webContents.on('page-title-updated', event => event.preventDefault());
+  window.on('page-title-updated', event => event.preventDefault());
   window.webContents.on('will-prevent-unload', event => {
     const choice = dialog.showMessageBoxSync(window, {
       type: 'question', title: '尚有待修改内容', message: '退出会丢弃尚未保存的数量修改。',
