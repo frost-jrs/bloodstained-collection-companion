@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HASH = data => createHash('sha256').update(data).digest('hex');
-const EXE_NAME = 'BloodstainedCollectionCompanion-win-x64.exe';
+const EXE_NAME = 'BloodstainedCollectionCompanion-cli-win-x64.exe';
 
 export async function applicationFiles(root = ROOT) {
   const sources = (await fs.readdir(path.join(root, 'src'))).filter(name => name.endsWith('.mjs')).map(name => `src/${name}`);
@@ -128,7 +128,7 @@ export async function buildExe() {
   if (major !== 24 || minor < 8) throw new Error('The EXE build requires Node.js 24.8 or newer within the 24.x LTS line. Node.js 24.24.0 is the tested version.');
   const { default: postject } = await import('postject').catch(() => { throw new Error('Missing build dependency: run npm ci first. End users do not need npm or Node.js.'); });
   const { version } = JSON.parse(await fs.readFile(path.join(ROOT, 'package.json'), 'utf8'));
-  const buildDirectory = path.join(ROOT, 'build'), dist = path.join(ROOT, 'dist');
+  const buildDirectory = path.join(ROOT, 'build'), dist = path.join(ROOT, 'dist/cli');
   await fs.mkdir(buildDirectory, { recursive: true }); await fs.mkdir(dist, { recursive: true });
   const nodeLicense = await runtimeLicense(buildDirectory);
   if (nodeLicense.length < 10000 || !nodeLicense.includes('Node.js') || !nodeLicense.includes('Permission is hereby granted')) throw new Error('The full Node.js runtime license is required');
@@ -146,7 +146,7 @@ export async function buildExe() {
   await postject.inject(exe, 'NODE_SEA_BLOB', await fs.readFile(blob), { sentinelFuse: 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2' });
   // This runs the actual packaged ESM CLI, catching loader/argv errors at build time.
   execFileSync(exe, ['help'], { cwd: dist, stdio: 'inherit', windowsHide: true, env: { ...process.env, BLOODSTAINED_APP_HOME: path.join(buildDirectory, 'smoke-home') } });
-  const exeData = await fs.readFile(exe), zipName = 'BloodstainedCollectionCompanion-win-x64.zip';
+  const exeData = await fs.readFile(exe), zipName = 'BloodstainedCollectionCompanion-cli-win-x64.zip';
   const entries = [[EXE_NAME, exeData], ['README.md', await fs.readFile(path.join(ROOT, 'README.md'))], ['licenses/Node-LICENSE.txt', nodeLicense]];
   for (const relative of ['LICENSE', 'THIRD_PARTY_NOTICES.md', ...(await applicationFiles()).filter(name => name.startsWith('data/upstream/'))]) entries.push([relative, await fs.readFile(path.join(ROOT, relative))]);
   const zipData = createZip(entries);

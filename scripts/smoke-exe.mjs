@@ -14,8 +14,8 @@ let child;
 try {
   const portable = path.join(temp, '独立 EXE with spaces'), home = path.join(temp, '用户数据');
   await fs.mkdir(portable); await fs.mkdir(home);
-  const name = 'BloodstainedCollectionCompanion-win-x64.exe', exe = path.join(portable, name);
-  await fs.copyFile(path.resolve(process.argv[2] || path.join(root, 'dist', name)), exe);
+  const name = 'BloodstainedCollectionCompanion-cli-win-x64.exe', exe = path.join(portable, name);
+  await fs.copyFile(path.resolve(process.argv[2] || path.join(root, 'dist/cli', name)), exe);
   // The child has no Node.js in PATH, no sidecar files, no game and no game saves.
   const env = { ...process.env, PATH: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'), BLOODSTAINED_APP_HOME: home };
   delete env.NODE_PATH; delete env.NODE_OPTIONS; delete env.BLOODSTAINED_GAME_DIR;

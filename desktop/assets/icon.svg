@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Collection Companion crystal</title>
+  <rect x="4" y="4" width="248" height="248" rx="54" fill="#121018" stroke="#302a3a" stroke-width="2"/>
+  <path d="M128 38 189 101 128 213 67 101Z" fill="#c3a0ed"/>
+  <path d="m128 38 0 66-61-3Z" fill="#dec9f7"/>
+  <path d="m128 38 61 63-61 3Z" fill="#c3a0ed"/>
+  <path d="m67 101 61 3 0 109Z" fill="#a27bcc"/>
+  <path d="m128 104 61-3-61 112Z" fill="#78539e"/>
+  <path d="M128 38v175M67 101l61 3 61-3" fill="none" stroke="#eee9f3" stroke-opacity=".35" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="m201 54 3 9 9 3-9 3-3 9-3-9-9-3 9-3Z" fill="#eee9f3"/>
+</svg>

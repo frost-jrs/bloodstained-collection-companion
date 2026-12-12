@@ -2,7 +2,7 @@
 
 ## 数据流
 
-`FileSaveProvider → readBloodstainedSave → buildSnapshot(save,catalog) → CollectionTracker → localhost HTTP/SSE → UI`
+`FileSaveProvider → readBloodstainedSave → buildSnapshot(save,catalog) → CollectionTracker → localhost HTTP/SSE → 共用 UI`
 
 解析器只处理字节和结构，游戏适配器解释字段，收藏层合并证据，provider负责来源与读一致性。后续游戏内插件不应直接改网页或复制收藏判定。
 
@@ -21,11 +21,15 @@
 
 存档导入先完整解析，再将字节通过临时文件写入工具自己的副本目录；不修改被选择的原文件。切换来源清空快照、指纹和槽位元信息，避免同名槽位混用。本机来源按文件变化刷新；导入副本需用户重新打开文件。没有本机主线存档时，启动会恢复已有导入副本。
 
-## 源码与独立 EXE
+## 桌面窗口、源码与独立 CLI
 
-`ASSET_ROOT` 指向程序资源，`ROOT` 指向可写数据根。源码模式二者均为工程目录；SEA模式资源释放到用户数据目录的版本缓存，数据根固定为 `%LOCALAPPDATA%/BloodstainedCollectionCompanion`（可用 `BLOODSTAINED_APP_HOME` 覆盖）。默认配置、网页和英文目录从资源根读取；用户配置、导入副本、本地游戏目录、名称覆盖和位置扩展从数据根读取。升级EXE不覆盖用户数据。
+v0.3.0 的默认 Windows EXE 使用 Electron，复用 `web/` 页面和现有服务。主进程启动仅监听回环地址的内部服务，由程序分配端口，使用 `BrowserWindow` 加载本机页面。无需启动系统浏览器，网页中的收藏判断、文件导入与 SSE 更新保持共用。Electron 自带 Chromium 与 Node.js，不依赖目标电脑另装 Node.js 或 WebView2。
 
-打包入口验证内嵌资源路径和SHA-256，经临时目录释放后加载现有ESM入口；无需复制业务实现。构建与发布边界见 [BUILDING.md](BUILDING.md)。
+桌面主进程持有单实例锁，重复启动恢复并聚焦窗口。窗口关闭后停止 tracker、SSE 和 HTTP 服务再退出，不能留下后台服务。JSON / CSV 下载进入系统保存对话框；存档导入沿用文件输入和 `/api/import`，仍只复制经过验证的主线存档。渲染进程关闭 Node 集成，开启上下文隔离和 sandbox；不得暴露通用文件读写或任意脚本执行接口。窗口仅允许自己的服务页面，外部导航和新窗口需拒绝或由明确受控的行为处理。
+
+`ASSET_ROOT` 指向程序资源，`ROOT` 指向可写数据根。源码网页版二者均为工程目录；桌面版与 SEA CLI 默认数据根为 `%LOCALAPPDATA%/BloodstainedCollectionCompanion`（可用 `BLOODSTAINED_APP_HOME` 覆盖）。默认配置、网页和英文目录从资源根读取；用户配置、导入副本、本地游戏目录、名称覆盖和位置扩展从数据根读取。Electron 的用户状态和缓存位于数据根的 `desktop/`。桌面开发模式同样使用此数据根。升级EXE不覆盖用户配置和副本。
+
+可选 SEA CLI 保留浏览器服务、诊断和批量扫描功能。它的资源释放到数据根 `app/版本-payloadHash/` 缓存；打包入口验证内嵌路径、大小和 SHA-256，已有缓存也需验证后才加载现有 ESM CLI。桌面和 CLI 使用不同发行文件名，不能将桌面窗口入口当作 CLI 调用。构建命令、输出与发布边界见 [BUILDING.md](BUILDING.md)。
 
 `snapshot.entries` 每项保留稳定的 `id`、显示名、类别、当前数量、收藏状态、证据、范围与`locations`。`nativeCompletionVerified=false`时，不应把`summary.percent`展示为原生收藏率。第三方客户端应忽略未知字段，并显示`warnings`。
 
