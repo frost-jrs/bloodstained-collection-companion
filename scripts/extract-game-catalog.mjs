@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { ROOT, ASSET_ROOT } from '../src/config.mjs';
 
 const root = ASSET_ROOT;
-const wanted = /^(?:BloodstainedRotN\/Content\/)?(?:Core\/DataTable\/Item\/PB_DT_ItemMaster\.(?:uasset|uexp)|(?:Core\/StringTable|L10N\/(?:en|zh|zh-Hant)\/Core\/StringTable)\/PBMasterStringTable\.(?:uasset|uexp))$/i;
+const wanted = /^(?:BloodstainedRotN\/Content\/)?(?:Core\/DataTable\/(?:Item\/PB_DT_ItemMaster|PB_DT_ShardMaster)\.(?:uasset|uexp)|(?:Core\/StringTable|L10N\/(?:en|zh|zh-Hant)\/Core\/StringTable)\/PBMasterStringTable\.(?:uasset|uexp))$/i;
 class Cursor {
   constructor(bytes) { this.bytes = bytes; this.p = 0; }
   u8() { return this.bytes.readUInt8(this.p++); }
@@ -150,12 +150,12 @@ function taggedProperties(r, names) {
     props[name] = value;
   }
 }
-async function readItemTable() {
-  const { names, reader: r } = await assetReader('Core/DataTable/Item/PB_DT_ItemMaster');
+async function readDataTable(asset, { minRows = 1 } = {}) {
+  const { names, reader: r } = await assetReader(asset);
   const rootProps = taggedProperties(r, names);
   if (!Object.hasOwn(rootProps, 'RowStruct') || r.i32() !== 0) throw new Error('Unsupported DataTable root');
   const count = r.i32();
-  if (count < 100 || count > 10000) throw new Error('Invalid native item count');
+  if (count < minRows || count > 10000) throw new Error('Invalid native table count');
   const rows = [];
   for (let i = 0; i < count; i++) { const id = r.name(names); rows.push({ id, ...taggedProperties(r, names) }); }
   if (r.bytes.length - r.p !== 4) throw new Error(`Unexpected native item table tail: ${r.bytes.length - r.p}`);
@@ -172,7 +172,10 @@ async function readStrings(language) {
   for (let i = 0; i < count; i++) { const key = r.str(); strings[key] = r.str(); }
   return { namespace, strings };
 }
-const rows = await readItemTable();
+const rows = await readDataTable('Core/DataTable/Item/PB_DT_ItemMaster', { minRows: 100 });
+const shardRows = await readDataTable('Core/DataTable/PB_DT_ShardMaster');
+const shardById = new Map(shardRows.map(row => [row.id, row]));
+await writeFile(path.join(output, 'shard-master.json'), `${JSON.stringify(shardRows, null, 2)}\n`, 'utf8');
 await writeFile(path.join(output, 'item-master.json'), `${JSON.stringify(rows, null, 2)}\n`, 'utf8');
 const zh = await readStrings('zh');
 const en = await readStrings('en');
@@ -206,6 +209,11 @@ const entries = rows.map(row => {
     if (typeof row[key] !== 'boolean') throw new Error(`Missing native Boolean flag ${row.id}.${key}`);
   }
   const verifiedDlc = row.IsDLC || previous?.collectionScope === 'dlc';
+  const shard = shardById.get(row.id);
+  const ruleFields = ['minGrade', 'maxGrade', 'minRank', 'maxRank', 'minGradeValue', 'maxGradeValue', 'minRankValue', 'maxRankValue'];
+  const editRule = shard && ruleFields.every(key => Number.isFinite(shard[key]))
+    ? { source: 'local-game:PB_DT_ShardMaster', ...Object.fromEntries(ruleFields.map(key => [key, shard[key]])) }
+    : Number.isInteger(row.max) && row.max > 0 ? { source: 'local-game:PB_DT_ItemMaster', maxQuantity: row.max } : null;
   return {
     id: row.id,
     ...(previous && previous.id !== row.id ? { aliases: [previous.id] } : {}),
@@ -218,6 +226,7 @@ const entries = rows.map(row => {
     listedInArchive: !row.NotListedInArchive,
     nativeFlags: { NotCountAsCompleteness: row.NotCountAsCompleteness, NotListedInArchive: row.NotListedInArchive, IsDLC: row.IsDLC },
     nativeType: row.ItemType,
+    ...(editRule ? { editRule } : {}),
     nameKey: row.NameStrKey,
     descriptionKey: row.DescriptionStrKey,
     source: 'local-game:PB_DT_ItemMaster and L10N/zh/PBMasterStringTable',
@@ -229,6 +238,7 @@ const generated = {
   schemaVersion: 1,
   sourceKind: 'local-game',
   nativeFlagsVerified: true,
+  editRulesVersion: 1,
   source: { game, type: 'read-only local PAK extraction', files: manifest, paks: pakSignature || allPaks.sort((a,b) => a.file.localeCompare(b.file, 'en')), openCatalogue: fallback.source },
   license: 'Locally extracted game data; personal use. Do not redistribute proprietary game resources. Open-source metadata licenses: see THIRD_PARTY_NOTICES.md.',
   collectionMetric: {

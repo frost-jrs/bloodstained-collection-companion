@@ -6,7 +6,9 @@ import { ASSET_ROOT, ROOT, VERSION, loadConfig } from '../src/config.mjs';
 import { CollectionTracker } from '../src/tracker.mjs';
 import { createServer } from '../src/server.mjs';
 import { prepareCatalog } from '../src/setup.mjs';
-import { exportRequest, validateExportPath } from './export-policy.mjs';
+import { exportRequest, validateExportPath, validateEditedSavePath } from './export-policy.mjs';
+import { readBloodstainedSave } from '../src/bloodstained-save.mjs';
+import { createHash, randomUUID } from 'node:crypto';
 
 const TITLE = '赤痕：夜之仪式 · 收藏助手';
 const smoke = process.env.BLOODSTAINED_DESKTOP_SMOKE === '1' && Boolean(process.env.BLOODSTAINED_APP_HOME);
@@ -46,19 +48,35 @@ async function shutdown() {
 async function saveReport(item, origin, config) {
   const request = exportRequest(item.getURL(), origin);
   if (!request || !window || window.isDestroyed()) return;
-  const slot = new URL(request.url).searchParams.get('slot') || tracker.state.selectedSlot || 'Story_Slot0';
+  const isSave = request.format === 'sav';
+  const downloadedSlot = /^Story_Slot\d{1,3}\.sav$/.test(item.getFilename()) ? item.getFilename().slice(0, -4) : null;
+  const slot = downloadedSlot || new URL(request.url).searchParams.get('slot') || tracker.state.selectedSlot || 'Story_Slot0';
   const safeSlot = /^Story_Slot\d{1,3}$/.test(slot) ? slot : 'collection';
   const chosen = await dialog.showSaveDialog(window, {
-    title: '导出收藏报告', defaultPath: path.join(app.getPath('documents'), `${safeSlot}-collection.${request.format}`),
-    filters: [{ name: request.format === 'csv' ? 'CSV 表格' : 'JSON 报告', extensions: [request.format] }],
+    title: isSave ? '另存修改后的存档副本' : '导出收藏报告', defaultPath: path.join(app.getPath('documents'), `${safeSlot}-${isSave ? 'edited' : 'collection'}.${request.format}`),
+    filters: [{ name: isSave ? 'Bloodstained 存档副本' : request.format === 'csv' ? 'CSV 表格' : 'JSON 报告', extensions: [request.format] }],
     properties: ['showOverwriteConfirmation', 'createDirectory', 'dontAddToRecent'],
   });
   if (chosen.canceled || !chosen.filePath || stopping) return;
   try {
-    const destination = await validateExportPath(chosen.filePath, request.format, [config.saveDirectory, tracker.importDirectory]);
+    const protectedDirectories = [config.saveDirectory, tracker.importDirectory, path.join(ROOT, 'data/local/edit-backups')];
+    const destination = isSave ? await validateEditedSavePath(chosen.filePath, protectedDirectories) : await validateExportPath(chosen.filePath, request.format, protectedDirectories);
     const response = await fetch(request.url, { signal: AbortSignal.timeout(15000), redirect: 'error' });
     if (!response.ok) throw new Error((await response.json()).error || '导出失败。');
     const bytes = Buffer.from(await response.arrayBuffer());
+    if (isSave) {
+      const checksum = response.headers.get('x-content-sha256');
+      if (!checksum || checksum !== createHash('sha256').update(bytes).digest('hex')) throw new Error('修改副本校验失败。');
+      readBloodstainedSave(bytes);
+      const temporary = path.join(path.dirname(destination), `.bloodstained-${randomUUID()}.tmp`);
+      try {
+        const handle = await fsp.open(temporary, 'wx');
+        try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
+        // Publish the complete new file without ever replacing an existing file.
+        await fsp.link(temporary, destination);
+      } finally { await fsp.rm(temporary, { force: true }).catch(() => {}); }
+      return;
+    }
     // Exclusive creation also closes the gap between validation and writing.
     await fsp.writeFile(destination, bytes, { flag: 'wx' });
   } catch (error) {
@@ -110,6 +128,14 @@ async function start() {
   window.webContents.on('will-navigate', (event, url) => { if (url !== localUrl && url !== `${origin}/index.html`) event.preventDefault(); });
   window.webContents.on('will-attach-webview', event => event.preventDefault());
   window.webContents.on('page-title-updated', event => event.preventDefault());
+  window.webContents.on('will-prevent-unload', event => {
+    const choice = dialog.showMessageBoxSync(window, {
+      type: 'question', title: '尚有待修改内容', message: '退出会丢弃尚未保存的数量修改。',
+      buttons: ['继续编辑', '丢弃修改并退出'], defaultId: 0, cancelId: 0, noLink: true,
+    });
+    // Electron's event cancels the page's beforeunload veto when prevented.
+    if (choice === 1) event.preventDefault();
+  });
   window.webContents.on('render-process-gone', () => { void shutdown(); });
   window.on('closed', () => { window = undefined; void shutdown(); });
   await window.loadURL(localUrl);

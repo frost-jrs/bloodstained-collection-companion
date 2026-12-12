@@ -1,4 +1,8 @@
-/** Bounded, read-only UE4 tagged-property parser. No dependency on game DLLs. */
+/** Bounded UE4 tagged-property parser. No dependency on game DLLs. */
+// Layouts stay out of the public JSON snapshot. The editor uses original byte
+// spans, preserving every property it does not explicitly change.
+const layouts = new WeakMap();
+export function propertyLayout(properties) { return layouts.get(properties); }
 export class SaveFormatError extends Error {
   constructor(message, offset) { super(`${message}${offset === undefined ? '' : ` (offset 0x${offset.toString(16)})`}`); this.name = 'SaveFormatError'; }
 }
@@ -48,11 +52,14 @@ function scalar(r, type, depth) {
 export function readProperties(r, depth = 0) {
   if (depth > 32) throw new SaveFormatError('Property nesting too deep', r.offset);
   const result = Object.create(null);
+  const tags = new Map();
+  layouts.set(result, tags);
   for (let count = 0; count < 100000; count++) {
+    const start = r.offset;
     const name = r.string();
     if (name === 'None') return result;
     if (!name) throw new SaveFormatError('Empty property name', r.offset);
-    const type = r.string(), size = r.count(32 * 1024 * 1024), index = r.i32();
+    const type = r.string(), sizeOffset = r.offset, size = r.count(32 * 1024 * 1024), index = r.i32();
     let structType, innerType, keyType, valueType, bool, enumType;
     if (type === 'StructProperty') { structType = r.string(); r.bytes(16); }
     else if (type === 'ArrayProperty' || type === 'SetProperty') innerType = r.string();
@@ -61,7 +68,7 @@ export function readProperties(r, depth = 0) {
     else if (type === 'ByteProperty' || type === 'EnumProperty') enumType = r.string();
     guidFlag(r);
     r.ensure(size);
-    const end = r.offset + size, v = new BinaryReader(r.buffer, r.offset, end);
+    const valueStart = r.offset, end = r.offset + size, v = new BinaryReader(r.buffer, r.offset, end);
     let value;
     if (type === 'BoolProperty') value = bool;
     else if (type === 'ArrayProperty') {
@@ -94,6 +101,7 @@ export function readProperties(r, depth = 0) {
     const key = index ? `${name}[${index}]` : name;
     if (Object.hasOwn(result, key)) throw new SaveFormatError(`Duplicate property ${key}`, r.offset);
     result[key] = value;
+    tags.set(key, { start, end, sizeOffset, valueStart, size, type, index, structType, innerType, keyType, valueType, enumType });
   }
   throw new SaveFormatError('Too many properties', r.offset);
 }
@@ -107,5 +115,5 @@ export function parseGvas(input) {
   r.bytes(n * 20);
   const className = r.string();
   const properties = readProperties(r);
-  return { header: { saveVersion, packageVersion, engine, customVersionFormat, className, encoded }, properties };
+  return { header: { saveVersion, packageVersion, engine, customVersionFormat, className, encoded }, properties, document: { buffer, propertiesEnd: r.offset, tags: propertyLayout(properties) } };
 }

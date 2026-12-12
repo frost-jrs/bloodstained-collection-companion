@@ -1,3 +1,5 @@
+import { saveCharacterRole } from './characters.mjs';
+
 const EVIDENCE_LABELS = {
   'inventory-quantity': '背包数量大于 0',
   'game-record-with-inventory-entry': '库存条目与历史获得计数相互印证',
@@ -12,14 +14,15 @@ export function buildSnapshot(save, catalog) {
   for (const shard of save.shards) inventory.set(itemKey(shard.id), shard);
   const warnings = [], totalItem = new Map(Object.entries(save.records.totalItem).map(([k,v]) => [itemKey(k),v]));
   const nativeFlagsVerified = catalog.nativeFlagsVerified === true;
-  const isMiriam = /Miriam$/i.test(save.info.playerType);
+  const role = saveCharacterRole(save), isMiriam = role.collectionSupported;
   const normal = /::Normal$/i.test(save.info.gameMode || '::Normal');
-  if (!isMiriam) warnings.push(`此存档角色为 ${save.info.playerType}，未获得条目将显示“证据不足”。Miriam 的收藏目录不能直接用于该角色。`);
+  if (!isMiriam) warnings.push(`此存档角色为 ${role.roleLabel}。该角色目录未验证，仅显示存档记录，不能据此推断角色可使用的全部物品。`);
   if (!normal) warnings.push(`当前模式为 ${save.info.gameMode}，目录可获取性和原版位置提示可能不适用。`);
-  warnings.push(nativeFlagsVerified
+  if (isMiriam) warnings.push(nativeFlagsVerified
     ? '已读取本机物品表的游戏计数字段，可筛选计数候选。该比例尚未与游戏原生统计逐项核验，DLC、角色、派生技能仍需按范围核对。'
     : '统计为目录覆盖率，不等同游戏原生收藏率。目录包含 DLC、借阅书籍、其他角色或派生技能；请结合范围筛选。');
-  const entries = catalog.entries.map(item => {
+  const visibleCatalog = isMiriam ? catalog.entries : catalog.entries.filter(item => [item.id, ...(item.aliases || [])].some(id => inventory.has(itemKey(id))));
+  const entries = visibleCatalog.map(item => {
     const keys = [item.id, ...(item.aliases || [])].map(itemKey);
     const record = keys.map(k => inventory.get(k)).find(Boolean), history = Math.max(0, ...keys.map(k => totalItem.get(k) ?? 0));
     const evidence = [...(record?.evidence ?? [])];
@@ -59,11 +62,13 @@ export function buildSnapshot(save, catalog) {
   const summary = [...groups.values()].map(g => ({ ...g, percent: Number((g.obtained / g.total * 100).toFixed(1)) }));
   return {
     schemaVersion: 1, slotId: save.slotId || save.info.slotName, fileName: save.fileName || `${save.info.slotName}.sav`,
-    modifiedAt: save.modifiedAt || null, character: save.info.characterName || save.info.playerType.split('::').at(-1),
-    playerType: save.info.playerType, mode: save.info.gameMode, roomId: save.info.roomId, areaId: save.info.areaId,
+    modifiedAt: save.modifiedAt || null, character: save.info.characterName || role.roleLabel,
+    nickname: save.info.characterName || '',
+    ...role, mode: save.info.gameMode, roomId: save.info.roomId, areaId: save.info.areaId,
     level: save.info.level, mapCompleteness: save.info.mapCompleteness, position: save.map.position,
     summary, entries, warnings,
     diagnostics: { ...save.diagnostics, nativeCompletionVerified: false, nativeFlagsVerified, catalogMode: nativeFlagsVerified ? 'local-game' : 'open-source', catalogEntries: catalog.entries.length,
-      unmappedIds: unmatched, catalogSource: catalog.source || catalog.sources, metric: nativeFlagsVerified ? 'native_flag_candidates' : 'catalogue_coverage', nativeCounts: catalog.nativeCounts || null },
+      displayedEntries: entries.length, unmappedIds: unmatched, catalogSource: catalog.source || catalog.sources,
+      metric: !isMiriam ? 'save_records' : nativeFlagsVerified ? 'native_flag_candidates' : 'catalogue_coverage', nativeCounts: catalog.nativeCounts || null },
   };
 }

@@ -21,7 +21,7 @@ export class FileSaveProvider {
     }
     return slots.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   }
-  async readSlot(id) {
+  async readSlotBytes(id) {
     const file = this.fileFor(id);
     let lastError;
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -36,10 +36,13 @@ export class FileSaveProvider {
         } finally { await handle.close(); }
         const current = await fs.stat(file);
         if (before.mtimeMs !== after.mtimeMs || before.size !== after.size || current.mtimeMs !== after.mtimeMs || current.size !== bytes.length || (before.ino && current.ino !== before.ino)) throw new Error('Game is currently writing/replacing this save');
-        const parsed = readBloodstainedSave(bytes);
-        return { ...parsed, fileName: path.basename(file), modifiedAt: current.mtime.toISOString(), slotId: id };
+        return { bytes, fileName: path.basename(file), modifiedAt: current.mtime.toISOString(), slotId: id };
       } catch (error) { lastError = error; if (attempt < 3) await wait(150 * (attempt + 1)); }
     }
     throw lastError;
+  }
+  async readSlot(id) {
+    const { bytes, ...metadata } = await this.readSlotBytes(id);
+    return { ...readBloodstainedSave(bytes), ...metadata };
   }
 }

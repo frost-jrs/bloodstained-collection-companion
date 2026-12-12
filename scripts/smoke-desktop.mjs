@@ -5,6 +5,7 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { saveFixture } from '../tests/helpers/save-fixture.mjs';
+import { VERSION } from '../src/config.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'bloodstained-desktop-'));
@@ -25,14 +26,14 @@ try {
   await fs.mkdir(home); await fs.mkdir(portable);
   const name = 'BloodstainedCollectionCompanion-win-x64.exe', exe = path.join(portable, name);
   await fs.copyFile(path.resolve(process.argv[2] || path.join(ROOT, 'dist', name)), exe);
-  await fs.writeFile(path.join(home, 'config.json'), JSON.stringify({ gameDirectory: path.join(temporary, 'no-game'), saveDirectory: path.join(temporary, 'no-saves'), autoImport: false }));
+  await fs.writeFile(path.join(home, 'config.json'), JSON.stringify({ slot: 'Story_Slot0', gameDirectory: path.join(temporary, 'no-game'), saveDirectory: path.join(temporary, 'no-saves'), autoImport: false }));
   const env = { ...process.env, PATH: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'), BLOODSTAINED_APP_HOME: home, BLOODSTAINED_DESKTOP_SMOKE: '1' };
   for (const key of ['NODE_PATH', 'NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'BLOODSTAINED_GAME_DIR']) delete env[key];
   async function start() {
     await fs.rm(reportFile, { force: true }); await fs.rm(closeFile, { force: true });
     launcher = spawn(exe, [], { env, cwd: portable, windowsHide: true, stdio: 'ignore' });
     report = await until(async () => { const state = JSON.parse(await fs.readFile(reportFile, 'utf8')); return state.ready && state; }, 'desktop window is ready');
-    assert.equal(report.isPackaged, true); assert.equal(report.version, '0.3.0'); assert.equal(report.windowCount, 1);
+    assert.equal(report.isPackaged, true); assert.equal(report.version, VERSION); assert.equal(report.windowCount, 1);
     assert.equal(path.resolve(report.userData), path.join(home, 'desktop'));
     assert.equal(new URL(report.url).hostname, '127.0.0.1'); assert.notEqual(new URL(report.url).port, '18766');
     return (await fetch(`${report.url}/api/status`)).json();
@@ -53,7 +54,35 @@ try {
   assert.ok(imported.snapshot.entries.some(entry => entry.id === 'SoldWeapon' && entry.status === 'obtained'));
   assert.ok((await (await fetch(`${report.url}/api/export?format=csv`)).text()).includes('SoldWeapon'));
   assert.ok((await (await fetch(report.url)).text()).includes('打开存档文件'));
+  const otherBytes = saveFixture({ slotName: 'Story_Slot1', playerType: 'EPBGameModePlayer::Zangetsu', characterName: 'Another nickname' });
+  const otherResponse = await fetch(`${report.url}/api/import?name=another-character.sav`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: otherBytes });
+  assert.equal(otherResponse.status, 200);
+  const other = await otherResponse.json();
+  assert.equal(other.snapshot.roleLabel, 'Zangetsu');
+  assert.equal(other.snapshot.collectionSupported, false);
+  assert.equal(other.slots.find(slot => slot.id === 'Story_Slot0').roleLabel, 'Miriam');
+  assert.equal(other.slots.find(slot => slot.id === 'Story_Slot1').roleLabel, 'Zangetsu');
+  assert.ok(other.snapshot.entries.length < 10);
+  assert.equal((await (await fetch(`${report.url}/api/edit/options`)).json()).supported, false);
+  const selectResponse = await fetch(`${report.url}/api/select`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slotId: 'Story_Slot0' }) });
+  assert.equal(selectResponse.status, 200);
   assert.deepEqual(bytes, before); assert.deepEqual(await fs.readFile(path.join(home, 'data/local/imports/Story_Slot0.sav')), bytes);
+  const editOptionsResponse = await fetch(`${report.url}/api/edit/options`);
+  assert.equal(editOptionsResponse.status, 200);
+  const editOptions = await editOptionsResponse.json();
+  assert.equal(editOptions.supported, true);
+  const previewResponse = await fetch(`${report.url}/api/edit/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: 'imported', slotId: 'Story_Slot0', baseHash: editOptions.baseHash, changes: [{ id: 'Potion', quantity: 7 }] }) });
+  assert.equal(previewResponse.status, 200);
+  const preview = await previewResponse.json();
+  const exportResponse = await fetch(`${report.url}/api/edit/export`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: preview.token }) });
+  assert.equal(exportResponse.status, 200);
+  const exported = await exportResponse.json();
+  const editedResponse = await fetch(`${report.url}${exported.downloadUrl}`);
+  assert.equal(editedResponse.status, 200);
+  const { readBloodstainedSave } = await import('../src/bloodstained-save.mjs');
+  assert.equal(readBloodstainedSave(Buffer.from(await editedResponse.arrayBuffer())).inventory.find(item => item.id === 'Potion').quantity, 7);
+  assert.deepEqual(await fs.readFile(exported.backupFile), bytes);
+  assert.deepEqual(await fs.readFile(path.join(home, 'data/local/imports/Story_Slot0.sav')), bytes);
   assert.deepEqual(await fs.readdir(portable), [name]);
   second = spawn(exe, [], { env, cwd: portable, windowsHide: true, stdio: 'ignore' });
   const focused = await until(async () => { const value = JSON.parse(await fs.readFile(reportFile, 'utf8')); return value.secondInstanceCount >= 1 && value; }, 'second launch focuses first window');
@@ -61,7 +90,7 @@ try {
   await close();
   const resumed = await start(); assert.equal(resumed.source, 'imported'); assert.equal(resumed.error, null);
   assert.equal(resumed.snapshot.slotId, 'Story_Slot0'); await close();
-  console.log('Desktop EXE smoke passed: standalone window, no Node/browser dependency, Unicode/spaces, save-only import/export, single instance, close stops service, restart restores import.');
+  console.log('Desktop EXE smoke passed: standalone window, no Node/browser dependency, Unicode/spaces, multiple character slots and role restrictions, save-only import, edit preview, original backup and edited save download, single instance, close stops service, restart restores import.');
 } finally {
   await fs.writeFile(closeFile, 'close').catch(() => {});
   for (const child of [second, launcher]) {

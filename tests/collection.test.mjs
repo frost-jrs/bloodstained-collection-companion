@@ -21,8 +21,47 @@ test('collection distinguishes historical possession, missing, and insufficient 
 test('other characters do not create a misleading list of missing Miriam collectibles', () => {
   const save = input();save.info.playerType='EPBGameModePlayer::Zangetsu';
   const snapshot = buildSnapshot(save,catalog);
-  assert.equal(snapshot.entries[1].status,'unknown');
+  assert.deepEqual(snapshot.entries.map(e=>e.id),['sold-sword']);
+  assert.equal(snapshot.roleId,'zangetsu');assert.equal(snapshot.roleLabel,'Zangetsu');assert.equal(snapshot.collectionSupported,false);
+  assert.equal(snapshot.entries.some(e=>e.status==='missing'),false);
+  assert.equal(snapshot.diagnostics.metric,'save_records');
   assert.ok(snapshot.warnings.some(w=>w.includes('Zangetsu')));
+  assert.ok(snapshot.warnings.some(w=>w.includes('不能据此推断角色可使用的全部物品')));
+});
+
+test('role identity uses the player enum; nicknames and unknown characters never imply Miriam support', () => {
+  const save=input(); save.info.characterName='Zangetsu';
+  const miriam=buildSnapshot(save,catalog);
+  assert.equal(miriam.roleId,'miriam');assert.equal(miriam.collectionSupported,true);assert.equal(miriam.character,'Zangetsu');
+  for(const [name,id] of [['Aurora','aurora'],['Bloodless','bloodless'],['UnknownHero','unknown']]){
+    save.info.playerType=`EPBGameModePlayer::${name}`;save.info.characterName='Miriam';
+    save.inventory.push({id:`${name}-exclusive`,quantity:1,acquired:true,evidence:['inventory-quantity']});
+    const result=buildSnapshot(save,catalog);
+    assert.equal(result.roleId,id);assert.equal(result.collectionSupported,false);
+    assert.ok(result.entries.some(e=>e.id===`${name}-exclusive`&&e.category==='unmapped'));
+    assert.equal(result.entries.some(e=>e.id==='discovered-shard'),false);
+    assert.equal(result.entries.some(e=>e.id==='missing-sword'),false);
+    if(id==='unknown')assert.ok(result.roleLabel.includes('EPBGameModePlayer::UnknownHero'));
+  }
+});
+
+test('other-character catalogue matching preserves aliases and actual shard records only', () => {
+  const save=input();save.info.playerType='EPBGameModePlayer::Bloodless';save.inventory=[];
+  save.shards=[{id:'ACTUAL_SHARD',quantity:1,grade:1,acquired:true,evidence:['shard-possession']}];
+  const c={entries:[{id:'CanonicalShard',aliases:['actual_shard'],name:'Shard',category:'conjure_shards',categoryLabel:'碎片'},
+    {id:'discovered-shard',name:'Discovery',category:'conjure_shards'}]};
+  const result=buildSnapshot(save,c);
+  assert.deepEqual(result.entries.map(e=>e.id),['CanonicalShard']);
+  assert.equal(result.entries[0].saveId,'ACTUAL_SHARD');assert.equal(result.entries[0].status,'obtained');
+  assert.equal(result.diagnostics.unmappedIds.length,0);
+});
+
+test('contradictory native character markers produce an unknown role and a restricted records view',()=>{
+  const save=input();save.diagnostics.characterMarker=6;save.info.characterName='Miriam';
+  const result=buildSnapshot(save,catalog);
+  assert.equal(result.playerType,'EPBGameModePlayer::Miriam');assert.equal(result.roleId,'unknown');
+  assert.equal(result.collectionSupported,false);assert.match(result.roleLabel,/角色标记 6/);
+  assert.deepEqual(result.entries.map(e=>e.id),['sold-sword']);
 });
 test('unmapped save IDs survive catalogue changes', () => {
   const snapshot = buildSnapshot(input(),{entries:[]});

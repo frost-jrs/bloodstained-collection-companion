@@ -26,7 +26,7 @@
         <div class="sidebar-kicker">COLLECTIONS <span>分类概览</span></div>
         <div id="category-navigation" class="category-navigation" aria-label="按收藏类别筛选"></div>
         <div class="sidebar-bottom">
-          <div class="local-label"><span class="status-dot"></span> 本地运行 · 只读存档</div>
+          <div class="local-label"><span class="status-dot"></span> 本地运行 · 副本编辑</div>
           <p>每一块碎片，都有迹可循。</p>
           <span id="version" class="version">v1.0</span>
         </div>
@@ -45,7 +45,7 @@
 
         <section class="save-panel" aria-label="存档选择和同步状态">
           <div class="save-heading"><div class="save-icon" aria-hidden="true">◇</div><div class="save-select-wrap source-select-wrap"><label for="source-select">存档来源</label><select id="source-select" aria-describedby="save-sync-hint"><option value="game">自动读取游戏存档</option><option value="imported">手动导入的副本</option></select></div><div class="save-select-wrap slot-select-wrap"><label for="slot-select">当前存档</label><select id="slot-select" aria-describedby="save-sync-hint"><option value="">正在查找存档…</option></select></div><button id="refresh-button" class="icon-button" type="button" title="重新读取存档" aria-label="重新读取存档"><span aria-hidden="true">↻</span></button></div>
-          <div class="save-import"><button id="import-save-button" class="subtle-button" type="button">打开存档文件</button><input id="import-save-input" type="file" accept=".sav" hidden><p>仅读取到本机收藏助手，不改写游戏存档。<br>支持主线 .sav 文件，最大 32 MB；重开会更新同槽位副本。</p></div>
+          <div class="save-import"><button id="import-save-button" class="subtle-button" type="button">打开存档文件</button><input id="import-save-input" type="file" accept=".sav" hidden><p>打开文件会创建本机副本；编辑后另存为新 .sav。<br>支持主线 .sav 文件，最大 32 MB；重开会更新同槽位副本。</p></div>
           <div class="save-meta" id="save-meta"><span>等待读取</span></div>
           <div class="save-footer"><span><span class="tiny-diamond" aria-hidden="true">◆</span><span id="save-sync-hint">游戏内保存后自动更新 · 不读取游戏内存</span></span><span id="last-updated">尚未同步</span></div>
         </section>
@@ -54,11 +54,22 @@
         <div id="warnings" class="warnings" aria-live="polite"></div>
 
         <section id="collection-content" class="collection-view" tabindex="-1" aria-label="收藏内容">
-          <div class="coverage-note"><strong>目录覆盖率 ≠ 游戏原生收集率</strong><p id="coverage-description">当前工具目录含派生技能、其他角色和 DLC，尚未核实原生统计范围。存档证据不足的记录标为“待确认”。</p></div>
-          <div class="section-heading"><h2>目录覆盖</h2><span id="catalog-badge" class="section-caption">已确认收集 / 当前工具目录</span></div>
+          <div class="coverage-note"><strong id="coverage-heading">目录覆盖率 ≠ 游戏原生收集率</strong><p id="coverage-description">当前工具目录含派生技能、其他角色和 DLC，尚未核实原生统计范围。存档证据不足的记录标为“待确认”。</p></div>
+          <div class="section-heading"><h2 id="coverage-title">目录覆盖</h2><span id="catalog-badge" class="section-caption">已确认收集 / 当前工具目录</span></div>
           <div id="summary-cards" class="summary-cards" aria-label="各类别收集进度"></div>
           <button id="toggle-summaries" class="expand-summaries" type="button" hidden aria-expanded="false">展开全部类别</button>
-          <div class="list-heading"><div><h2>收藏清单 <span id="result-count" class="result-count">—</span></h2><p id="list-description">从缺失的内容开始，补全你的收藏。</p></div><div class="export-actions" aria-label="导出当前存档的完整目录，不受界面筛选影响"><button id="export-json" class="subtle-button" type="button" title="导出当前存档完整目录，包括界面隐藏的条目" disabled><span aria-hidden="true">↓</span> JSON</button><button id="export-csv" class="subtle-button" type="button" title="导出当前存档完整目录，包括界面隐藏的条目" disabled><span aria-hidden="true">↓</span> CSV</button></div></div>
+          <div class="list-heading"><div><h2><span id="collection-title">收藏清单 </span><span id="result-count" class="result-count">—</span></h2><p id="list-description">从缺失的内容开始，补全你的收藏。</p></div><div class="export-actions" aria-label="导出当前存档的完整目录，不受界面筛选影响"><button id="export-json" class="subtle-button" type="button" title="导出当前存档完整目录，包括界面隐藏的条目" disabled><span aria-hidden="true">↓</span> JSON</button><button id="export-csv" class="subtle-button" type="button" title="导出当前存档完整目录，包括界面隐藏的条目" disabled><span aria-hidden="true">↓</span> CSV</button></div></div>
+          <section class="editor-panel" aria-label="物品数量编辑">
+            <div class="editor-heading"><div><strong>物品数量编辑</strong><p>设置最终持有数量；保存前可预览。原存档保持不变。</p></div><button id="edit-toggle" class="subtle-button edit-toggle" type="button" aria-pressed="false" disabled>开启编辑</button></div>
+            <p id="editor-role-note" class="editor-note" hidden>当前角色的物品可用性尚未核验，仅支持查看存档记录。数量编辑目前只对 Miriam 开放。</p>
+            <div id="editor-content" hidden>
+              <p id="editor-status" class="editor-status" role="status"></p>
+              <div id="editor-error" class="editor-error" role="alert" hidden></div>
+              <p class="editor-note">数量须为物品允许范围内的正整数。碎片数量会关联 Grade，保留现有 Rank；特殊条目会说明限制。修改数量不等同于完成图鉴、料理首次食用或成就。</p>
+              <details id="edit-draft-details" class="edit-draft-details" hidden><summary id="edit-draft-summary">待修改清单</summary><ul id="edit-draft-list" class="edit-draft-list"></ul></details>
+              <div class="editor-actions"><span id="edit-draft-count">尚无待修改</span><button id="edit-clear" class="subtle-button" type="button" disabled>清空修改</button><button id="edit-preview" class="subtle-button accent-button" type="button" disabled>预览并另存存档</button></div>
+            </div>
+          </section>
           <div class="filter-bar">
             <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="search-input" type="search" placeholder="搜索名称、英文名或物品 ID…" aria-label="搜索名称、英文名或物品 ID" autocomplete="off"></div>
             <label class="visually-hidden" for="category-select">收藏类别</label><select id="category-select"><option value="all">全部类别</option></select>
@@ -67,16 +78,25 @@
           <div class="status-filters" role="group" aria-label="收藏状态"><button type="button" data-status="missing" class="status-filter active" aria-pressed="true">未收集 <span id="count-missing">0</span></button><button type="button" data-status="obtained" class="status-filter" aria-pressed="false">已收集 <span id="count-obtained">0</span></button><button type="button" data-status="all" class="status-filter" aria-pressed="false">全部 <span id="count-all">0</span></button><button type="button" data-status="unknown" class="status-filter" aria-pressed="false">待确认 <span id="count-unknown">0</span></button></div>
           <div id="loading-state" class="empty-state"><div class="empty-sigil" aria-hidden="true">✦</div><h3>正在翻开收藏记录</h3><p>读取本地存档与物品目录…</p></div>
           <div id="empty-state" class="empty-state" hidden><div class="empty-sigil" aria-hidden="true">◇</div><h3 id="empty-title">没有匹配的内容</h3><p id="empty-description">调整关键词或筛选条件，查看其他收藏。</p><button id="clear-filters" class="subtle-button" type="button">清除筛选</button></div>
-          <div id="table-wrap" class="table-wrap" hidden><table class="collection-table"><caption class="visually-hidden">收藏物品和碎片，可展开每一行查看详细信息</caption><thead><tr><th scope="col" class="item-column">名称 <span class="table-hint">点击查看详情</span></th><th scope="col">类别</th><th scope="col">状态</th><th scope="col" class="number-column">持有</th><th scope="col">等级 / 品级</th><th scope="col">物品 ID</th></tr></thead><tbody id="collection-rows"></tbody></table></div>
+          <div id="table-wrap" class="table-wrap" hidden><table class="collection-table"><caption class="visually-hidden">收藏物品和碎片，可展开每一行查看详细信息</caption><thead><tr><th scope="col" class="item-column">名称 <span class="table-hint">点击查看详情</span></th><th scope="col">类别</th><th scope="col">状态</th><th scope="col" class="number-column">持有</th><th scope="col">等级 / 品级</th><th scope="col">物品 ID</th><th id="edit-column-heading" scope="col" class="edit-column" hidden>目标数量 / 操作</th></tr></thead><tbody id="collection-rows"></tbody></table></div>
           <div id="list-footer" class="list-footer" hidden><span id="visible-count"></span><span>位置数据将在后续版本接入</span></div>
           <button id="show-more" class="show-more subtle-button" type="button" hidden>显示更多</button>
         </section>
 
         <section id="map-content" class="map-view" aria-labelledby="map-title" hidden><div class="map-placeholder" aria-hidden="true"><span class="map-grid"></span><span class="map-pin">⌖</span></div><div class="eyebrow">THE NEXT CHAPTER</div><h2 id="map-title">让收藏，落在地图上。</h2><p>未来可将缺失物品关联到房间、敌人和宝箱，<br>并在游戏内的小界面中查看。</p><div class="map-note">当前版本提供存档收藏查看。尚未接入经过验证的位置数据。</div><button id="back-to-collection" class="primary-button" type="button">返回收藏图鉴 <span aria-hidden="true">→</span></button></section>
 
-        <footer class="page-footer"><span>非官方社区工具 · Bloodstained Collection Companion</span><details><summary>存档读取信息</summary><p id="save-directory">尚未取得存档目录</p><p>工具只读取存档。显示的是最近一次保存的状态；收藏口径与游戏内统计可能不同，请以类别说明为准。</p></details></footer>
+        <footer class="page-footer"><span>非官方社区工具 · Bloodstained Collection Companion</span><details><summary>存档读取与编辑信息</summary><p id="save-directory">尚未取得存档目录</p><p>显示的是最近一次保存的状态。编辑另存为新存档，原文件会自动备份；应用副本前请退出游戏并留意云同步。收藏口径与游戏内统计可能不同，请以类别说明为准。</p></details></footer>
       </main>
     </div>
+    <dialog id="edit-preview-dialog" class="edit-preview-dialog" aria-labelledby="edit-preview-title" aria-describedby="edit-preview-description">
+      <div class="edit-preview-heading"><div><div class="eyebrow">REVIEW YOUR CHANGES</div><h2 id="edit-preview-title">确认存档修改</h2></div><button id="edit-preview-close" class="icon-button" type="button" aria-label="关闭修改预览">×</button></div>
+      <p id="edit-preview-description">以下是最终持有数量。另存前会校验并备份源存档，不会直接覆盖游戏槽位。</p>
+      <div id="edit-preview-warnings" class="edit-preview-warnings"></div>
+      <div class="edit-preview-table-wrap"><table class="edit-preview-table"><thead><tr><th scope="col">物品</th><th scope="col">原数量</th><th scope="col">目标数量</th><th scope="col">操作</th></tr></thead><tbody id="edit-preview-rows"></tbody></table></div>
+      <div id="edit-export-result" class="edit-export-result" role="status" hidden></div>
+      <div id="edit-preview-error" class="editor-error" role="alert" hidden></div>
+      <div class="edit-preview-actions"><button id="edit-preview-back" class="subtle-button" type="button">返回编辑</button><button id="edit-export" class="subtle-button accent-button" type="button">生成并另存 .sav</button></div>
+    </dialog>
     <div id="toast" class="toast" role="status" hidden></div>
   </body>
 </html>

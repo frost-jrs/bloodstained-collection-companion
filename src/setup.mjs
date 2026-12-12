@@ -34,7 +34,7 @@ export async function saveGameDirectory(gameDirectory, { root = ROOT } = {}) {
 /** Prepare first-run data; failures leave the previous complete catalogue intact. */
 export async function prepareCatalog(config, { root = ROOT, force = false, persistGameDirectory = false, discover = discoverGameDirectory, extractor, log = console.error } = {}) {
   const cached = await readLocalCatalog(root);
-  if (!force && cached && (!config.gameDirectory || samePath(config.gameDirectory, cached.source.game)) && await isGameDirectory(cached.source.game)) {
+  if (!force && cached?.editRulesVersion === 1 && (!config.gameDirectory || samePath(config.gameDirectory, cached.source.game)) && await isGameDirectory(cached.source.game)) {
     const signature = await gamePakSignature(cached.source.game);
     if (JSON.stringify(signature) === JSON.stringify(cached.source.paks)) return { status: 'ready', gameDirectory: cached.source.game, source: 'local-cache', entries: cached.entries.length, catalogPath: localCatalogPath(root) };
   }

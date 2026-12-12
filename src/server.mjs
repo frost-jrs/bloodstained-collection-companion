@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ASSET_ROOT } from './config.mjs';
 import { importSave, MAX_IMPORT_BYTES } from './imported-saves.mjs';
+import { SaveEditService } from './save-edit-service.mjs';
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 const STATIC = new Map([['/', 'index.html'], ['/index.html', 'index.html'], ['/styles.css', 'styles.css'], ['/app.js', 'app.js'], ['/style.css', 'style.css']]);
 function json(res, status, value) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(value)); }
@@ -15,12 +16,12 @@ export function snapshotCsv(snapshot) {
   const fields = ['id','name','nameEn','category','status','quantity','rank','grade','collectionScope'];
   return '\ufeff' + [fields.map(csvCell).join(','), ...snapshot.entries.map(e => fields.map(f => csvCell(e[f])).join(','))].join('\r\n');
 }
-async function body(req) {
-  let data = '';
-  for await (const part of req) { data += part; if (Buffer.byteLength(data) > 4096) throw new Error('Request body too large'); }
-  return JSON.parse(data);
+async function body(req, limit = 4096) {
+  const chunks = []; let size = 0;
+  for await (const part of req) { size += part.length; if (size > limit) throw new Error('Request body too large'); chunks.push(part); }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-export function createServer(tracker, config) {
+export function createServer(tracker, config, { editService = new SaveEditService(tracker) } = {}) {
   const clients = new Set();
   const onUpdate = state => { for (const res of clients) res.write(`event: update\ndata: ${JSON.stringify(state)}\n\n`); };
   tracker.on('update', onUpdate);
@@ -33,6 +34,23 @@ export function createServer(tracker, config) {
     if (req.headers.origin && ![localOrigin, `http://localhost:${config.port}`].includes(req.headers.origin)) return json(res, 403, { error: 'Foreign origin rejected' });
     try {
       const url = new URL(req.url, localOrigin);
+      if (url.pathname.startsWith('/api/edit/')) {
+        if (url.pathname === '/api/edit/options' && req.method === 'GET') return json(res, 200, await editService.options(url.searchParams.get('slot') || tracker.state.selectedSlot));
+        if (['/api/edit/preview', '/api/edit/export'].includes(url.pathname) && req.method === 'POST') {
+          if (req.headers['content-type']?.split(';')[0] !== 'application/json') return json(res, 415, { error: 'JSON required' });
+          const value = await body(req, 64 * 1024);
+          if (url.pathname.endsWith('/preview')) return json(res, 200, await editService.preview(value));
+          if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 1 || !Object.hasOwn(value, 'token')) return json(res, 400, { error: '只接受预览令牌。' });
+          return json(res, 200, await editService.export(value.token));
+        }
+        if (url.pathname === '/api/edit/download' && req.method === 'GET') {
+          const artifact = editService.download(url.searchParams.get('token'));
+          res.setHeader('Content-Type', 'application/octet-stream');
+          res.setHeader('Content-Disposition', `attachment; filename="${artifact.filename}"`);
+          res.setHeader('X-Content-SHA256', artifact.outputHash);
+          return res.end(artifact.buffer);
+        }
+      }
       if (url.pathname === '/api/import' && req.method === 'POST') {
         if (req.headers['content-type']?.split(';')[0] !== 'application/octet-stream') return json(res, 415, { error: '需要二进制存档文件（application/octet-stream）。' });
         if (Number(req.headers['content-length']) > MAX_IMPORT_BYTES) return json(res, 413, { error: '存档文件不能超过 32 MB。' });
@@ -78,8 +96,8 @@ export function createServer(tracker, config) {
         res.setHeader('Content-Type', MIME[path.extname(file)]); return res.end(bytes);
       }
       json(res, 404, { error: 'Not found' });
-    } catch (error) { json(res, 400, { error: error.message }); }
+    } catch (error) { json(res, Number.isInteger(error.status) ? error.status : 400, { error: error.message }); }
   });
-  server.on('close', () => { tracker.off('update', onUpdate); for (const res of clients) res.end(); });
+  server.on('close', () => { editService.close(); tracker.off('update', onUpdate); for (const res of clients) res.end(); });
   return server;
 }

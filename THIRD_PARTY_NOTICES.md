@@ -2,6 +2,8 @@
 
 The offline item catalogue includes item identifiers, names and descriptions adapted from **BloodSaved**, copyright (c) 2025 jeromydean, under the MIT License.
 
+The save editing implementation also draws on BloodSaved's native inventory grouping, item flag interpretation, shard property layouts, and serialization research, particularly `src/BloodSaved.Parsing/Sections/InventoryData.cs`, `ShardPossession.cs`, and `InventoryFlagBytes.cs` at the pinned commit below. The JavaScript writer retains original binary data and implements its own preview/export flow; it does not distribute the BloodSaved executable or claim its full feature set. Preserve BloodSaved's complete MIT copyright and permission notice with these adaptations.
+
 - Project: https://github.com/jeromydean/bloodsaved
 - Pinned commit: `126be28ec24c978ad2390ea166c5a5a18073edbf`
 - Complete license: [`data/upstream/BloodSaved.LICENSE.txt`](data/upstream/BloodSaved.LICENSE.txt)

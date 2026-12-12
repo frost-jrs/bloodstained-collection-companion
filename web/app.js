@@ -29,6 +29,11 @@
     initialComplete: false,
     currentSource: "game",
     actionInProgress: false,
+    miriamView: null,
+    editor: {
+      enabled: false, busy: false, exporting: false, options: null, entries: new Map(),
+      drafts: new Map(), invalid: new Map(), preview: null, signature: "", conflict: "", error: "", session: 0,
+    },
   };
 
   function element(tag, className, text) {
@@ -60,10 +65,19 @@
   }
 
   function entries() { return Array.isArray(state.snapshot?.entries) ? state.snapshot.entries : []; }
+  function recordView() { return state.snapshot?.collectionSupported === false; }
+  function roleDisplay(value) {
+    return ({ miriam: "米利亚姆（Miriam）", zangetsu: "斩月（Zangetsu）" })[value?.roleId] || value?.roleLabel || "角色未识别";
+  }
+  function modeLabel(value) {
+    if (!value) return "";
+    const mode = String(value).split("::").at(-1);
+    return ({ Normal: "普通主线", Randomizer: "随机模式" })[mode] || mode;
+  }
 
-  function rangedEntries() { return entries().filter((entry) => state.range !== "native" || entry.countsTowardNativeCompletion === true); }
+  function rangedEntries() { return entries().filter((entry) => recordView() || state.range !== "native" || entry.countsTowardNativeCompletion === true); }
 
-  function scopedEntries() { return rangedEntries().filter((entry) => state.showDlc || entry.collectionScope !== "dlc"); }
+  function scopedEntries() { return rangedEntries().filter((entry) => recordView() || state.showDlc || entry.collectionScope !== "dlc"); }
 
   function summaries() {
     const groups = new Map();
@@ -103,12 +117,331 @@
 
   function setLoading(loading) {
     state.loading = loading || state.actionInProgress;
-    $("refresh-button").disabled = state.loading;
+    const blocked = state.loading || state.editor.busy || state.editor.exporting;
+    $("refresh-button").disabled = blocked;
     $("refresh-button").classList.toggle("busy", state.loading);
-    $("slot-select").disabled = state.loading || !state.status?.slots?.length;
-    $("source-select").disabled = state.loading;
-    $("import-save-button").disabled = state.loading;
+    $("slot-select").disabled = blocked || !state.status?.slots?.length;
+    $("source-select").disabled = blocked;
+    $("import-save-button").disabled = blocked;
     $("collection-content").setAttribute("aria-busy", String(state.loading));
+    renderEditor();
+  }
+
+  function saveSignature() {
+    return state.snapshot ? `${state.currentSource}|${state.snapshot.slotId || state.selectedSlot}|${state.snapshot.modifiedAt || ""}` : "";
+  }
+
+  function hasDrafts() { return state.editor.drafts.size > 0 || state.editor.invalid.size > 0; }
+
+  function closeEditPreview() {
+    const dialog = $("edit-preview-dialog");
+    if (dialog.open) dialog.close();
+  }
+
+  function resetEditor() {
+    const editor = state.editor;
+    ++editor.session;
+    editor.enabled = false;
+    editor.busy = false;
+    editor.exporting = false;
+    editor.options = null;
+    editor.entries.clear();
+    editor.drafts.clear();
+    editor.invalid.clear();
+    editor.preview = null;
+    editor.signature = "";
+    editor.conflict = "";
+    editor.error = "";
+    closeEditPreview();
+  }
+
+  function discardEditing(action) {
+    if (state.editor.busy || state.editor.exporting) return false;
+    if (hasDrafts() && !window.confirm(`${action}会丢弃尚未保存的数量修改，是否继续？`)) return false;
+    if (state.editor.enabled) resetEditor();
+    return true;
+  }
+
+  function invalidateEditor() {
+    const editor = state.editor;
+    if (!editor.enabled || !editor.signature || editor.signature === saveSignature() && !state.stale) return;
+    if (!editor.conflict) showToast("存档来源或内容已变化，待修改已冻结。请重新读取后编辑。");
+    editor.conflict = "存档来源或内容已变化，无法继续保存这批修改。请保留需要的修改记录，点击“重新读取并编辑”后重新设置数量。";
+    editor.preview = null;
+    closeEditPreview();
+  }
+
+  function editError(error) {
+    const message = error?.message || printable(error);
+    if (/409|已变化|已更改|重新读取|changed|hash|过期|expired|conflict/i.test(message)) {
+      state.editor.conflict = message;
+      state.editor.preview = null;
+      closeEditPreview();
+    } else state.editor.error = message;
+    renderEditor();
+  }
+
+  async function editRequest(path, body) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+    try {
+      const response = await fetch(path, { cache: "no-store", signal: controller.signal, ...(body === undefined ? {} : {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      }) });
+      const payload = await actionResponse(response);
+      if (!payload || typeof payload !== "object") throw new Error("存档编辑服务返回了无效数据。");
+      return payload;
+    } catch (error) {
+      if (error.name === "AbortError") throw new Error("存档编辑请求超时，请重新尝试。");
+      throw error;
+    } finally { clearTimeout(timeout); }
+  }
+
+  async function startEditing() {
+    if (!state.snapshot || recordView() || state.stale || state.loading || state.editor.busy || state.editor.exporting) return;
+    resetEditor();
+    const editor = state.editor;
+    editor.enabled = true;
+    editor.busy = true;
+    editor.signature = saveSignature();
+    const session = editor.session;
+    setLoading(false);
+    try {
+      const options = await editRequest(`/api/edit/options?slot=${encodeURIComponent(state.snapshot.slotId || state.selectedSlot)}`);
+      if (session !== editor.session) return;
+      if (editor.signature !== saveSignature()) throw new Error("读取期间存档已变化，请重新读取后编辑。");
+      if (options.source !== state.currentSource || options.slotId !== (state.snapshot.slotId || state.selectedSlot) || !options.baseHash || !Array.isArray(options.entries)) throw new Error("编辑服务返回的存档身份不匹配，请重新读取后编辑。");
+      editor.options = options;
+      editor.entries = new Map(options.entries.map((entry) => [entry.id, entry]));
+      if (!options.supported) editor.error = options.reason || "此存档暂不支持编辑。";
+    } catch (error) { if (session === editor.session) editError(error); }
+    finally {
+      if (session === editor.session) { editor.busy = false; setLoading(false); renderCollections(); }
+    }
+  }
+
+  function itemName(id) {
+    const item = entries().find((entry) => entry.id === id) || state.editor.entries.get(id);
+    return item?.name || item?.nameEn || id;
+  }
+
+  function clearDraft(id) {
+    state.editor.drafts.delete(id);
+    state.editor.invalid.delete(id);
+    state.editor.preview = null;
+    state.editor.error = "";
+    renderEditor();
+    renderCollections();
+  }
+
+  function renderEditor() {
+    const editor = state.editor;
+    const blocked = editor.busy || editor.exporting || state.loading;
+    const toggle = $("edit-toggle");
+    toggle.textContent = editor.busy ? "正在读取编辑规则…" : editor.enabled ? "退出编辑" : "开启编辑";
+    toggle.disabled = blocked || !state.snapshot || recordView() || state.stale && !editor.enabled;
+    toggle.title = recordView() ? "当前角色的物品可用性尚未核验，仅支持查看存档记录；数量编辑只对 Miriam 开放。" : "";
+    $("editor-role-note").hidden = !recordView();
+    $("editor-role-note").textContent = `当前游戏角色：${roleDisplay(state.snapshot)}。数量编辑仅对游戏角色为米利亚姆（Miriam）的存档开放，与存档昵称无关。`;
+    toggle.setAttribute("aria-pressed", String(editor.enabled));
+    $("editor-content").hidden = !editor.enabled;
+    $("edit-column-heading").hidden = !editor.enabled;
+    $("table-wrap").classList.toggle("editing", editor.enabled);
+    const error = editor.conflict || editor.error;
+    const errorBox = $("editor-error");
+    errorBox.hidden = !error;
+    errorBox.replaceChildren();
+    if (error) errorBox.append(document.createTextNode(error));
+    if (editor.conflict && !blocked) {
+      const reload = element("button", "subtle-button", "重新读取并编辑");
+      reload.type = "button";
+      reload.addEventListener("click", async () => {
+        if (!discardEditing("重新读取")) return;
+        render();
+        await requestStatus(state.selectedSlot, { force: true });
+        if (!state.stale) await startEditing();
+      });
+      errorBox.append(reload);
+    }
+    const options = editor.options;
+    $("editor-status").textContent = editor.busy ? "正在读取此存档的可编辑条目…" : options?.supported ? `编辑绑定：${options.source === "imported" ? "导入副本" : "游戏存档"} · ${options.slotId}。筛选只影响显示，待修改清单会保留。` : "当前编辑尚不可用。";
+    $("edit-draft-count").textContent = `${editor.drafts.size ? `${editor.drafts.size} 项待修改` : "尚无待修改"}${editor.invalid.size ? ` · ${editor.invalid.size} 项输入需修正` : ""}`;
+    $("edit-clear").disabled = blocked || !hasDrafts();
+    $("edit-preview").disabled = blocked || !editor.drafts.size || Boolean(editor.invalid.size || editor.conflict || !options?.supported || state.stale);
+    const draftDetails = $("edit-draft-details");
+    draftDetails.hidden = !hasDrafts();
+    $("edit-draft-summary").textContent = `待修改清单（${editor.drafts.size} 项${editor.invalid.size ? `，另有 ${editor.invalid.size} 项输入需修正` : ""}）`;
+    const draftList = $("edit-draft-list");
+    draftList.replaceChildren();
+    for (const id of new Set([...editor.drafts.keys(), ...editor.invalid.keys()])) {
+      const option = editor.entries.get(id);
+      const li = element("li");
+      li.append(element("span", "", `${itemName(id)} · ${id}：${printable(option?.currentQuantity)} → ${editor.invalid.has(id) ? "输入需修正" : editor.drafts.get(id)}`));
+      const undo = element("button", "draft-undo", "撤销");
+      undo.type = "button";
+      undo.disabled = blocked;
+      undo.setAttribute("aria-label", `撤销 ${itemName(id)} 的修改`);
+      undo.addEventListener("click", () => clearDraft(id));
+      li.append(undo);
+      draftList.append(li);
+    }
+  }
+
+  function makeEditCell(item) {
+    const editor = state.editor;
+    const option = editor.entries.get(item.id);
+    const cell = element("td", "edit-cell");
+    if (!option?.editable || !editor.options?.supported) {
+      const reason = editor.busy ? "正在读取…" : option?.reason || editor.options?.reason || "此条目暂不支持编辑";
+      const label = element("span", "edit-unavailable", reason);
+      label.title = reason;
+      cell.append(label);
+      return cell;
+    }
+    const group = element("div", "quantity-editor");
+    const input = element("input", "quantity-input");
+    input.type = "number";
+    input.inputMode = "numeric";
+    input.min = String(option.minQuantity ?? 1);
+    input.max = String(option.maxQuantity);
+    input.step = "1";
+    input.autocomplete = "off";
+    input.value = editor.invalid.has(item.id) ? editor.invalid.get(item.id) : String(editor.drafts.has(item.id) ? editor.drafts.get(item.id) : option.currentQuantity ?? 0);
+    input.setAttribute("aria-label", `${item.name || item.nameEn || item.id} 的最终持有数量`);
+    input.title = `最终持有数量 ${option.minQuantity ?? 1}–${option.maxQuantity}${option.isShard ? "；Grade 随数量变化，Rank 保留" : ""}`;
+    input.disabled = Boolean(editor.conflict || editor.busy || editor.exporting);
+    input.classList.toggle("has-change", editor.drafts.has(item.id));
+    input.setAttribute("aria-invalid", String(editor.invalid.has(item.id)));
+    const undo = element("button", "draft-undo", "撤销");
+    undo.type = "button";
+    undo.title = "恢复当前存档中的数量";
+    undo.disabled = !editor.drafts.has(item.id) && !editor.invalid.has(item.id) || editor.busy || editor.exporting;
+    undo.addEventListener("click", () => clearDraft(item.id));
+    const hint = element("span", "quantity-editor-hint", `${option.minQuantity ?? 1}–${option.maxQuantity}`);
+    input.addEventListener("input", () => {
+      const raw = input.value;
+      const quantity = Number(raw);
+      const valid = /^\d+$/.test(raw) && Number.isSafeInteger(quantity) && quantity >= (option.minQuantity ?? 1) && quantity <= option.maxQuantity;
+      editor.preview = null;
+      editor.error = "";
+      if (!valid) {
+        editor.invalid.set(item.id, raw);
+        editor.drafts.delete(item.id);
+        input.setCustomValidity(`请输入 ${option.minQuantity ?? 1}–${option.maxQuantity} 之间的整数。`);
+        hint.textContent = `请输入 ${option.minQuantity ?? 1}–${option.maxQuantity}`;
+      } else {
+        editor.invalid.delete(item.id);
+        input.setCustomValidity("");
+        hint.textContent = `${option.minQuantity ?? 1}–${option.maxQuantity}`;
+        if (quantity === option.currentQuantity) editor.drafts.delete(item.id); else editor.drafts.set(item.id, quantity);
+      }
+      input.setAttribute("aria-invalid", String(!valid));
+      input.classList.toggle("has-change", editor.drafts.has(item.id));
+      undo.disabled = !editor.drafts.has(item.id) && !editor.invalid.has(item.id);
+      renderEditor();
+    });
+    group.append(input, undo);
+    cell.append(group, hint);
+    return cell;
+  }
+
+  async function previewEdits() {
+    const editor = state.editor;
+    if (!editor.drafts.size || editor.invalid.size || editor.busy || editor.exporting || editor.conflict || !editor.options?.supported) return;
+    editor.busy = true;
+    editor.error = "";
+    editor.preview = null;
+    const session = editor.session;
+    const options = editor.options;
+    const changes = [...editor.drafts].map(([id, quantity]) => ({ id, quantity }));
+    setLoading(false);
+    renderCollections();
+    try {
+      const preview = await editRequest("/api/edit/preview", { source: options.source, slotId: options.slotId, baseHash: options.baseHash, changes });
+      if (session !== editor.session || editor.conflict) return;
+      if (!preview.token || !Array.isArray(preview.changes) || preview.baseHash !== options.baseHash || preview.slotId !== options.slotId || preview.source !== options.source) throw new Error("修改预览与当前存档不匹配，请重新读取后编辑。");
+      editor.preview = preview;
+      renderEditPreview();
+      $("edit-preview-dialog").showModal();
+    } catch (error) { if (session === editor.session) editError(error); }
+    finally { if (session === editor.session) { editor.busy = false; setLoading(false); renderCollections(); } }
+  }
+
+  function renderEditPreview() {
+    const preview = state.editor.preview;
+    const rows = $("edit-preview-rows");
+    rows.replaceChildren();
+    for (const change of preview?.changes || []) {
+      const row = element("tr");
+      const name = element("td");
+      name.append(element("strong", "", itemName(change.id)), element("code", "item-id", change.id));
+      row.append(name, element("td", "", printable(change.before)), element("td", "preview-after", printable(change.after)), element("td", "", /add|insert|create|新增/i.test(change.action) ? "新增条目" : "设置数量"));
+      rows.append(row);
+    }
+    const warnings = $("edit-preview-warnings");
+    warnings.replaceChildren();
+    for (const warning of preview?.warnings || []) warnings.append(element("p", "", warning?.message || printable(warning)));
+    $("edit-export-result").replaceChildren();
+    $("edit-export-result").hidden = true;
+    $("edit-preview-error").textContent = "";
+    $("edit-preview-error").hidden = true;
+    $("edit-export").disabled = false;
+    $("edit-export").textContent = "生成并另存 .sav";
+  }
+
+  function saveDownload(url, filename) {
+    const resolved = new URL(url, window.location.href);
+    if (resolved.origin !== window.location.origin || !resolved.pathname.startsWith("/api/edit/")) throw new Error("服务返回的存档下载地址无效。");
+    const link = element("a", "edit-download-link", "另存修改后的 .sav");
+    link.href = resolved.href;
+    link.download = filename || "Bloodstained-modified.sav";
+    return link;
+  }
+
+  async function exportEdits() {
+    const editor = state.editor;
+    if (!editor.preview || editor.exporting || editor.conflict) return;
+    if (editor.preview.expiresAt && new Date(editor.preview.expiresAt).getTime() <= Date.now()) {
+      editor.preview = null;
+      closeEditPreview();
+      editor.error = "修改预览已过期，请重新预览后保存。";
+      renderEditor();
+      return;
+    }
+    editor.exporting = true;
+    const session = editor.session;
+    $("edit-export").disabled = true;
+    $("edit-export").textContent = "正在验证并生成副本…";
+    $("edit-preview-close").disabled = true;
+    $("edit-preview-back").disabled = true;
+    $("edit-preview-error").hidden = true;
+    setLoading(false);
+    try {
+      const result = await editRequest("/api/edit/export", { token: editor.preview.token });
+      if (session !== editor.session || editor.conflict) return;
+      const link = saveDownload(result.downloadUrl, result.filename || editor.preview.filename);
+      const output = $("edit-export-result");
+      output.replaceChildren(element("strong", "", "修改副本已生成。请在保存窗口中选择新文件位置。"), link);
+      if (result.backupFile) output.append(element("p", "", `源存档备份：${result.backupFile}`));
+      output.append(element("p", "", "原存档未被覆盖。退出游戏后再手动应用副本；如果取消了保存，可点击上方链接再次另存。"));
+      output.hidden = false;
+      $("edit-export").textContent = "副本已生成";
+      link.click();
+    } catch (error) {
+      if (session !== editor.session) return;
+      $("edit-preview-error").textContent = `无法生成修改存档：${error.message}`;
+      $("edit-preview-error").hidden = false;
+      $("edit-export").disabled = false;
+      $("edit-export").textContent = "重新生成并另存 .sav";
+      if (/已变化|已更改|重新读取|changed|hash|conflict/i.test(error.message)) editError(error);
+    } finally {
+      if (session === editor.session) {
+        editor.exporting = false;
+        $("edit-preview-close").disabled = false;
+        $("edit-preview-back").disabled = false;
+        setLoading(false);
+      }
+    }
   }
 
   async function requestStatus(slot = state.selectedSlot, { quiet = false, force = false } = {}) {
@@ -142,6 +475,7 @@
   function applyStatus(payload) {
     if (!payload || typeof payload !== "object") throw new Error("本地服务返回了无效数据");
     const previousSignature = state.snapshot ? `${state.snapshot.slotId}|${state.snapshot.modifiedAt}` : "";
+    const previousRecordView = recordView();
     state.status = payload;
     state.currentSource = payload.currentSource || payload.source || state.currentSource;
     state.initialComplete = true;
@@ -150,7 +484,19 @@
     if (payload.snapshot && Array.isArray(payload.snapshot.entries)) {
       state.snapshot = payload.snapshot;
       const hasNativeFlags = Boolean(payload.snapshot.diagnostics?.nativeFlagsVerified);
-      if (!state.rangeUserSet || !hasNativeFlags) state.range = hasNativeFlags ? "native" : "all";
+      if (recordView()) {
+        if (!previousRecordView) {
+          state.miriamView = { filter: state.filter, range: state.range, rangeUserSet: state.rangeUserSet };
+          state.filter = "all"; state.category = "all";
+        }
+        state.range = "all";
+      } else {
+        if (previousRecordView) {
+          Object.assign(state, state.miriamView || { filter: "missing", rangeUserSet: false });
+          state.category = "all";
+        }
+        if (!state.rangeUserSet || !hasNativeFlags) state.range = hasNativeFlags ? "native" : "all";
+      }
       const signature = `${payload.snapshot.slotId}|${payload.snapshot.modifiedAt}`;
       if (signature !== previousSignature) {
         state.expanded.clear();
@@ -160,6 +506,7 @@
       state.snapshot = null;
     }
     state.stale = Boolean(state.error && state.snapshot);
+    invalidateEditor();
     render();
   }
 
@@ -174,25 +521,27 @@
     }
     for (const slot of slots) {
       const label = slot.name || slot.fileName || slot.id;
-      const option = element("option", "", `${label}${slot.character ? ` · ${slot.character}` : ""}${slot.mode ? ` · ${slot.mode}` : ""}`);
+      const role = roleDisplay(slot);
+      const option = element("option", "", `${label} · ${role}${slot.mode ? ` · ${modeLabel(slot.mode)}` : ""}${slot.metadataError ? " · 读取异常" : ""}`);
+      if (slot.metadataError) option.title = slot.metadataError;
       option.value = slot.id;
       select.append(option);
     }
     select.value = state.selectedSlot || slots[0].id;
-    select.disabled = state.loading;
+    select.disabled = state.loading || state.editor.busy || state.editor.exporting;
   }
 
   function renderSave() {
     renderSlots();
     $("source-select").value = state.currentSource;
-    $("source-select").disabled = state.loading;
+    $("source-select").disabled = state.loading || state.editor.busy || state.editor.exporting;
     $("save-sync-hint").textContent = state.currentSource === "imported" ? "正在查看导入副本 · 游戏保存后请重新打开文件以更新" : "游戏内保存后自动更新 · 不读取游戏内存";
     if (state.connected) setConnection(true);
     const snapshot = state.snapshot;
     const meta = $("save-meta");
     meta.replaceChildren();
     if (snapshot) {
-      const values = [["名称", snapshot.character], ["等级", snapshot.level], ["模式", snapshot.mode], ["房间", snapshot.roomId]];
+      const values = [["游戏角色", roleDisplay(snapshot)], ["存档昵称", (snapshot.nickname ?? snapshot.character) || "未写入"], ["等级", snapshot.level], ["模式", modeLabel(snapshot.mode)], ["房间", snapshot.roomId]];
       for (const [label, value] of values) {
         if (value === undefined || value === null || value === "") continue;
         if (meta.childNodes.length) meta.append(element("span", "meta-separator"));
@@ -208,12 +557,19 @@
     }
     if (state.status?.version) $("version").textContent = `v${String(state.status.version).replace(/^v/i, "")}`;
     const nativeFlags = Boolean(snapshot?.diagnostics?.nativeFlagsVerified);
-    $("range-select").options[0].disabled = !nativeFlags;
+    const records = recordView();
+    $("range-select").disabled = records;
+    $("show-dlc").disabled = records;
+    $("range-select").options[1].textContent = records ? "当前角色存档记录" : "全部目录";
+    $("range-select").options[0].disabled = records || !nativeFlags;
     $("range-select").options[0].textContent = nativeFlags ? "游戏计数候选" : "游戏计数候选（需本机物品表）";
     $("range-select").value = state.range;
-    $("coverage-description").textContent = nativeFlags ? "已从本机游戏物品表读取计数字段，默认按该字段筛选；百分比供核对，尚未逐项验证与游戏内统计一致。证据不足的记录标为“待确认”。" : "当前工具目录含派生技能、其他角色和 DLC，尚未核实原生统计范围。存档证据不足的记录标为“待确认”。";
-    $("catalog-badge").textContent = nativeFlags ? "中文目录 · 已读取游戏计数字段" : "已确认收集 / 当前工具目录";
-    $("scope-description").textContent = nativeFlags && state.range === "native" ? "只显示游戏表标记计入的候选项" : "全部目录可能包含派生技能及其他角色";
+    $("coverage-heading").textContent = records ? `${roleDisplay(snapshot)} · 存档记录视图` : "目录覆盖率 ≠ 游戏原生收集率";
+    $("coverage-title").textContent = records ? "记录概览" : "目录覆盖";
+    $("collection-title").textContent = records ? "存档物品记录 " : "收藏清单 ";
+    $("coverage-description").textContent = records ? "当前角色的完整目录与可使用物品尚未核验。这里只显示存档中实际存在的物品和碎片，不套用 Miriam 的缺失清单，也不计算完整收藏百分比。存档中存在不等于已验证该角色可以使用。" : nativeFlags ? "已从本机游戏物品表读取计数字段，默认按该字段筛选；百分比供核对，尚未逐项验证与游戏内统计一致。证据不足的记录标为“待确认”。" : "当前工具目录含派生技能、其他角色和 DLC，尚未核实原生统计范围。存档证据不足的记录标为“待确认”。";
+    $("catalog-badge").textContent = records ? "仅当前角色实际记录 · 非完整目录" : nativeFlags ? "中文目录 · 已读取游戏计数字段" : "已确认收集 / 当前工具目录";
+    $("scope-description").textContent = records ? "显示实际记录，包括 DLC；不据此推断角色适用性" : nativeFlags && state.range === "native" ? "只显示游戏表标记计入的候选项" : "全部目录可能包含派生技能及其他角色";
     $("save-directory").textContent = state.status?.saveDirectory || "尚未取得存档目录";
     $("export-json").disabled = !snapshot || state.stale;
     $("export-csv").disabled = !snapshot || state.stale;
@@ -280,24 +636,26 @@
       nav.type = "button";
       nav.style.setProperty("--category-color", color);
       nav.setAttribute("aria-pressed", String(state.category === category));
-      nav.append(element("span", "category-dot"), element("span", "", label), element("span", "category-nav-count", `${formatNumber(obtained)} / ${formatNumber(total)}`));
+      nav.append(element("span", "category-dot"), element("span", "", label), element("span", "category-nav-count", recordView() ? `${formatNumber(total)} 项` : `${formatNumber(obtained)} / ${formatNumber(total)}`));
       nav.addEventListener("click", () => setCategory(state.category === category ? "all" : category));
       navigation.append(nav);
       const card = element("button", `summary-card${state.category === category ? " active" : ""}`);
       card.type = "button";
       card.style.setProperty("--category-color", color);
-      card.setAttribute("aria-label", `${label}：已收集 ${obtained}，共 ${total}，未收集 ${missing}${unknown ? `，待确认 ${unknown}` : ""}；点击筛选`);
+      card.setAttribute("aria-label", recordView() ? `${label}：${total} 项存档记录；点击筛选` : `${label}：已收集 ${obtained}，共 ${total}，未收集 ${missing}${unknown ? `，待确认 ${unknown}` : ""}；点击筛选`);
       card.setAttribute("aria-pressed", String(state.category === category));
       if (index >= 6 && !state.summariesExpanded && state.category !== category) card.hidden = true;
       const heading = element("div", "summary-card-heading");
       heading.append(element("span", "category-dot"), element("span", "", label));
       const progress = element("div", "summary-card-progress");
-      progress.append(element("strong", "", formatNumber(obtained)), element("span", "", `/ ${formatNumber(total)}`), element("span", "summary-card-percent", `${percent.toFixed(1)}%`));
+      if (recordView()) progress.append(element("strong", "", formatNumber(total)), element("span", "", "项存档记录"));
+      else progress.append(element("strong", "", formatNumber(obtained)), element("span", "", `/ ${formatNumber(total)}`), element("span", "summary-card-percent", `${percent.toFixed(1)}%`));
       const track = element("div", "progress-track");
       const fill = element("div", "progress-fill");
       fill.style.width = `${percent}%`;
       track.append(fill);
-      card.append(heading, progress, track, element("div", "summary-card-footer", `尚缺 ${formatNumber(missing)}${unknown ? ` · ${formatNumber(unknown)} 待确认` : ""}`));
+      track.hidden = recordView();
+      card.append(heading, progress, track, element("div", "summary-card-footer", recordView() ? "仅列存档记录，不计算完整收藏率" : `尚缺 ${formatNumber(missing)}${unknown ? ` · ${formatNumber(unknown)} 待确认` : ""}`));
       card.addEventListener("click", () => setCategory(state.category === category ? "all" : category));
       cards.append(card);
     });
@@ -390,11 +748,12 @@
       const idCell = element("td");
       idCell.append(element("code", "item-id", item.id || "—"));
       row.append(nameCell, categoryCell, statusCell, quantityCell, levelCell, idCell);
+      if (state.editor.enabled) row.append(makeEditCell(item));
       const detailRow = element("tr", "detail-row");
       detailRow.id = detailId;
       detailRow.hidden = !expanded;
       const detailCell = element("td");
-      detailCell.colSpan = 6;
+      detailCell.colSpan = state.editor.enabled ? 7 : 6;
       detailCell.append(makeDetails(item));
       detailRow.append(detailCell);
       button.addEventListener("click", () => {
@@ -420,13 +779,14 @@
     const allMissing = scopedEntries().filter((item) => normalizedStatus(item) === "missing").length;
     const knownDlc = rangedEntries().filter((item) => item.collectionScope === "dlc").length;
     $("dlc-count").textContent = `(${formatNumber(knownDlc)})`;
-    $("nav-missing").textContent = state.snapshot ? formatNumber(allMissing) : "—";
+    $("nav-missing").textContent = state.snapshot ? formatNumber(recordView() ? entries().length : allMissing) : "—";
     const filtered = state.filter === "all" ? base : base.filter((item) => normalizedStatus(item) === state.filter);
     $("result-count").textContent = state.snapshot ? formatNumber(filtered.length) : "—";
     document.querySelectorAll(".status-filter").forEach((button) => {
       const active = button.dataset.status === state.filter;
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", String(active));
+      if (button.dataset.status === "missing") { button.disabled = recordView(); button.title = recordView() ? "当前角色的完整缺失目录尚未核验" : ""; }
     });
     const initialLoading = !state.initialComplete && !state.snapshot;
     $("loading-state").hidden = !initialLoading;
@@ -438,12 +798,12 @@
       $("empty-description").textContent = state.error ? "上方显示了具体原因。可点击“打开存档文件”读取主线存档，或选择自动来源后刷新。" : "请先在游戏中完成一次保存，或点击“打开存档文件”选择主线 .sav 存档；无需安装游戏。";
       $("clear-filters").hidden = true;
     } else {
-      const isComplete = state.filter === "missing" && !state.query && state.category === "all" && counts.unknown === 0;
-      $("empty-title").textContent = isComplete ? "当前目录中没有未收集记录" : "没有匹配的内容";
-      $("empty-description").textContent = isComplete ? "这只反映当前工具目录及筛选范围，不代表游戏内原生收集率已满。" : "试试其他名称、物品 ID 或筛选条件；待确认记录可在对应标签中查看。";
+      const isComplete = !recordView() && state.filter === "missing" && !state.query && state.category === "all" && counts.unknown === 0;
+      $("empty-title").textContent = recordView() ? "没有匹配的存档记录" : isComplete ? "当前目录中没有未收集记录" : "没有匹配的内容";
+      $("empty-description").textContent = recordView() ? "仅显示当前角色存档中实际存在的条目；没有记录不表示该角色缺失或能够使用对应物品。" : isComplete ? "这只反映当前工具目录及筛选范围，不代表游戏内原生收集率已满。" : "试试其他名称、物品 ID 或筛选条件；待确认记录可在对应标签中查看。";
       $("clear-filters").hidden = false;
     }
-    $("list-description").textContent = state.filter === "unknown" ? "这些条目的存档信息尚不足以判定是否收集。" : state.stale ? "正在显示保留的存档快照，请留意上方读取提示。" : "从缺失的内容开始，补全你的收藏。";
+    $("list-description").textContent = recordView() ? "当前角色的实际存档记录；可使用物品与完整目录尚未核验。" : state.filter === "unknown" ? "这些条目的存档信息尚不足以判定是否收集。" : state.stale ? "正在显示保留的存档快照，请留意上方读取提示。" : "从缺失的内容开始，补全你的收藏。";
     renderRows(filtered);
   }
 
@@ -451,6 +811,7 @@
     renderSave();
     renderMessages();
     renderCollections();
+    renderEditor();
   }
 
   function setPage(page) {
@@ -467,6 +828,8 @@
   }
 
   async function selectSlot(slotId) {
+    if (state.actionInProgress || slotId === state.selectedSlot) return;
+    if (!discardEditing("切换存档")) { $("slot-select").value = state.selectedSlot; return; }
     const previous = state.selectedSlot;
     state.selectedSlot = slotId;
     setLoading(true);
@@ -486,12 +849,13 @@
   async function actionResponse(response) {
     let payload;
     try { payload = await response.json(); } catch { throw new Error(`本机服务返回了无效响应（HTTP ${response.status}）`); }
-    if (!response.ok) throw new Error(payload.error ? printable(payload.error) : `HTTP ${response.status}`);
+    if (!response.ok) throw new Error(payload.error ? payload.error.message || printable(payload.error) : `HTTP ${response.status}`);
     return payload;
   }
 
   async function selectSource(source) {
     if (state.actionInProgress || source === state.currentSource) return;
+    if (!discardEditing("切换存档来源")) { $("source-select").value = state.currentSource; return; }
     state.actionInProgress = true;
     ++state.requestId;
     setLoading(true);
@@ -507,6 +871,7 @@
 
   async function importSave(file) {
     if (!file || state.actionInProgress) return;
+    if (!discardEditing("打开存档文件")) { $("import-save-input").value = ""; return; }
     state.actionInProgress = true;
     ++state.requestId;
     setLoading(true);
@@ -558,7 +923,11 @@
     window.addEventListener("beforeunload", () => source.close(), { once: true });
   }
 
-  $("refresh-button").addEventListener("click", () => requestStatus(state.selectedSlot, { force: true }));
+  $("refresh-button").addEventListener("click", () => {
+    if (!discardEditing("重新读取存档")) return;
+    render();
+    requestStatus(state.selectedSlot, { force: true });
+  });
   $("slot-select").addEventListener("change", (event) => selectSlot(event.target.value));
   $("source-select").addEventListener("change", (event) => selectSource(event.target.value));
   $("import-save-button").addEventListener("click", () => $("import-save-input").click());
@@ -573,6 +942,31 @@
   $("show-more").addEventListener("click", () => { state.visibleLimit += 150; renderCollections(); });
   $("export-json").addEventListener("click", () => exportSnapshot("json"));
   $("export-csv").addEventListener("click", () => exportSnapshot("csv"));
+  $("edit-toggle").addEventListener("click", () => {
+    if (state.editor.enabled) {
+      if (!discardEditing("退出编辑")) return;
+      render();
+    } else startEditing();
+  });
+  $("edit-clear").addEventListener("click", () => {
+    if (!hasDrafts() || state.editor.busy || state.editor.exporting) return;
+    if (!window.confirm("清空全部尚未保存的数量修改？")) return;
+    state.editor.drafts.clear();
+    state.editor.invalid.clear();
+    state.editor.preview = null;
+    state.editor.error = "";
+    render();
+  });
+  $("edit-preview").addEventListener("click", previewEdits);
+  $("edit-export").addEventListener("click", exportEdits);
+  $("edit-preview-close").addEventListener("click", closeEditPreview);
+  $("edit-preview-back").addEventListener("click", closeEditPreview);
+  $("edit-preview-dialog").addEventListener("cancel", (event) => { if (state.editor.exporting) event.preventDefault(); });
+  window.addEventListener("beforeunload", (event) => {
+    if (!hasDrafts()) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
   $("collection-tab").addEventListener("click", () => setPage("collection"));
   $("map-tab").addEventListener("click", () => setPage("map"));
   $("back-to-collection").addEventListener("click", () => setPage("collection"));

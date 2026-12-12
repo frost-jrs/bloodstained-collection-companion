@@ -6,6 +6,23 @@
 
 解析器只处理字节和结构，游戏适配器解释字段，收藏层合并证据，provider负责来源与读一致性。后续游戏内插件不应直接改网页或复制收藏判定。
 
+`characters.mjs` 根据内部 `PlayerType` 提供角色身份，不能以昵称 `CharacterName` 判断角色。tracker 在列槽位时预读各槽位角色与模式，并按来源、大小和修改时间缓存元数据；单个无法解析的槽位保留独立错误，不阻止其他槽位显示。槽位与快照包含 `roleId`、`roleLabel`、`playerType`、`collectionSupported`。目前仅 Miriam 有完整收藏语义；其他角色仅输出库存/碎片中实际存在的条目，不从 Miriam 目录生成缺失项，也不把仅有累计记录的条目视为可用库存。
+
+## 离线存档编辑（v0.4.0）
+
+编辑使用独立数据流：`FileSaveProvider.readSlotBytes → SaveEditService → buildEditedSave → 修改预览 → 原始字节备份 → 新 .sav 下载`。当前收藏快照是合并展示模型，不作为完整存档的写回来源。写入器保留原始头部、未知属性、未修改片段及尾部结构，重建受影响的数组/属性长度；新增条目后对完整内容重新加扰，并核验/更新真实存档的尾部 MD5。
+
+- `GET /api/edit/options?slot=Story_Slot0`：当前来源/槽位、原始 SHA-256、逐条可编辑性与数量上限。
+- `POST /api/edit/preview`：JSON `{source,slotId,baseHash,changes:[{id,quantity}]}`。数量为目标绝对值，1 至 500 项；验证并生成内存中的预览，不写源档或备份。
+- `POST /api/edit/export`：JSON `{token}`。重新核对来源、槽位与原档哈希，创建原始字节备份，返回 `downloadUrl`、`backupFile` 和输出 SHA-256。
+- `GET /api/edit/download?token=...`：只下载已确认预览的 `.sav` 副本，不接受文件系统路径。令牌为随机值，10 分钟失效；预览数量与内存用量有上限。
+
+普通物品使用正确的原生库存分组、稳定 ID 和规则上限；已有状态标记保留，新增条目使用核验规则。普通召唤/定向碎片编辑需要本机 `PB_DT_ShardMaster` 参数，同时同步库存与持有 Grade，并计算对应 GradeValue；已有 Rank、RankValue 和装备状态保留。剧情能力、其他碎片类型、钥匙/书籍、未知 ID、非 Miriam 或未知模式/版本拒绝编辑。`GameRecord`、首次食用、商店和剧情等记录不作为库存数量一并重写，不承诺成就或原生收藏率变化。
+
+SSE 刷新不把草稿自动套用到新来源：界面冻结发生变化的编辑，保存端再次验证真实文件哈希。桌面下载仅允许自己的报告路由和含有效令牌的存档下载路由；修改副本通过原生保存对话框写入新文件，禁止覆盖现有文件，禁止写入游戏、导入与备份目录及其目录别名。原始备份保存在数据根 `data/local/edit-backups/`，按槽位与原始 SHA-256 命名并验证已存在副本。
+
+格式研究与字段解释参考 BloodSaved（MIT）：[InventoryData.cs](https://github.com/jeromydean/bloodsaved/blob/126be28ec24c978ad2390ea166c5a5a18073edbf/src/BloodSaved.Parsing/Sections/InventoryData.cs)、[ShardPossession.cs](https://github.com/jeromydean/bloodsaved/blob/126be28ec24c978ad2390ea166c5a5a18073edbf/src/BloodSaved.Parsing/Sections/ShardPossession.cs)。完整许可随程序分发，出处见 `THIRD_PARTY_NOTICES.md`。
+
 ## 当前协议
 
 - `GET /api/status`：槽位、当前快照、错误、最后检查时间。
