@@ -56,12 +56,13 @@ test('other-character catalogue matching preserves aliases and actual shard reco
   assert.equal(result.diagnostics.unmappedIds.length,0);
 });
 
-test('contradictory native character markers produce an unknown role and a restricted records view',()=>{
-  const save=input();save.diagnostics.characterMarker=6;save.info.characterName='Miriam';
-  const result=buildSnapshot(save,catalog);
-  assert.equal(result.playerType,'EPBGameModePlayer::Miriam');assert.equal(result.roleId,'unknown');
-  assert.equal(result.collectionSupported,false);assert.match(result.roleLabel,/角色标记 6/);
-  assert.deepEqual(result.entries.map(e=>e.id),['sold-sword']);
+test('opaque inventory separator values never override the actual player enum',()=>{
+  for(const separator of [1,6,9]){
+    const save=input();save.diagnostics.inventorySeparatorByte=separator;save.info.characterName='Zangetsu';
+    const result=buildSnapshot(save,catalog);
+    assert.equal(result.playerType,'EPBGameModePlayer::Miriam');assert.equal(result.roleId,'miriam');
+    assert.equal(result.collectionSupported,true);assert.equal(result.entries.length,3);
+  }
 });
 test('unmapped save IDs survive catalogue changes', () => {
   const snapshot = buildSnapshot(input(),{entries:[]});

@@ -15,13 +15,10 @@ export function characterRole(playerType) {
 }
 
 export function saveCharacterRole(save) {
-  const role = characterRole(save?.info?.playerType), marker = save?.diagnostics?.characterMarker;
-  const expectedMarker = { miriam: 1, zangetsu: 6 }[role.roleId];
-  if (marker !== undefined && expectedMarker !== undefined && marker !== expectedMarker) {
-    return { ...role, roleId: 'unknown', collectionSupported: false,
-      roleLabel: `角色未知（${role.playerType}，角色标记 ${marker} 与枚举不一致）` };
-  }
-  return role;
+  // InventoryData's byte before the skill list is an opaque separator, not a
+  // character enum. BloodSaved preserves it as _magicByte1; real Miriam saves
+  // use multiple values (including 1 and 9) after normal game saves.
+  return characterRole(save?.info?.playerType);
 }
 
 export function slotCharacterMetadata(save) {

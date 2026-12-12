@@ -6,7 +6,7 @@ import { isSea } from 'node:sea';
 export const ASSET_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PACKAGED = isSea() || Boolean(process.versions.electron);
 export const ROOT = PACKAGED ? path.resolve(process.env.BLOODSTAINED_APP_HOME || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData/Local'), 'BloodstainedCollectionCompanion')) : ASSET_ROOT;
-export const VERSION = '0.4.1';
+export const VERSION = '0.5.0';
 export function expandEnv(value, env = process.env) {
   return value.replace(/%([^%]+)%/g, (_, name) => {
     const key = Object.keys(env).find(k => k.toLowerCase() === name.toLowerCase());

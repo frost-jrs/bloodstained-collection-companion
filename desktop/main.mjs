@@ -100,7 +100,24 @@ async function start() {
   if (stopping) { tracker.stop(); return; }
   // Bind a private ephemeral port, then update the server's shared origin configuration.
   config.port = 0;
-  server = createServer(tracker, config);
+  let choosingSave = false;
+  server = createServer(tracker, config, { selectSaveFile: async () => {
+    if (choosingSave || !window || window.isDestroyed() || stopping) return null;
+    choosingSave = true;
+    try {
+      const selected = await dialog.showOpenDialog(window, {
+        title: '选择原存档（支持备份后直接保存）',
+        defaultPath: config.saveDirectory,
+        filters: [{ name: 'Bloodstained 主线存档', extensions: ['sav'] }],
+        properties: ['openFile', 'dontAddToRecent'],
+      });
+      if (selected.canceled || !selected.filePaths.length || stopping) return null;
+      const filePath = path.resolve(selected.filePaths[0]);
+      const stat = await fsp.lstat(filePath);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 32 * 1024 * 1024) throw new Error('请选择小于 32 MB 的普通主线 .sav 文件。');
+      return { filePath, bytes: await fsp.readFile(filePath) };
+    } finally { choosingSave = false; }
+  } });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
@@ -140,7 +157,7 @@ async function start() {
   window.webContents.on('render-process-gone', () => { void shutdown(); });
   window.on('closed', () => { window = undefined; void shutdown(); });
   await window.loadURL(localUrl);
-  window.show();
+  if (!smoke) window.show();
   report();
   if (smoke) closeTimer = setInterval(() => {
     if (fs.existsSync(path.join(ROOT, 'desktop-smoke-close'))) window?.close();
@@ -152,7 +169,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', () => {
     secondInstanceCount++;
-    if (window && !window.isDestroyed()) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); }
+    if (!smoke && window && !window.isDestroyed()) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); }
     report();
   });
   app.on('before-quit', event => { if (!stopped) { event.preventDefault(); void shutdown(); } });

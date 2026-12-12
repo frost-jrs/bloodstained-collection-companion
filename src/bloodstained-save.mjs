@@ -49,7 +49,7 @@ export function parseInventoryData(buffer) {
       });
     }
   }
-  const characterMarker = r.u8(); // 1 for the tested Miriam saves; 6 for Zangetsu.
+  const inventorySeparatorByte = r.u8(); // Opaque _magicByte1 in BloodSaved; NOT a role ID.
   const skillItems = [];
   const count = r.count(100000);
   for (let i = 0; i < count; i++) {
@@ -63,7 +63,7 @@ export function parseInventoryData(buffer) {
   const endMarker = r.u8();
   if (endMarker !== 4) throw new SaveFormatError(`Unsupported InventoryData end marker ${endMarker}`, r.offset - 1);
   endOfSection(r, 'InventoryData');
-  return { items: [...items, ...skillItems], equipmentSlots, characterMarker, endMarker };
+  return { items: [...items, ...skillItems], equipmentSlots, inventorySeparatorByte, endMarker };
 }
 
 /** ShardPossession contains five independent tagged-property groups. */
@@ -124,7 +124,7 @@ export function parseShardPossession(buffer) {
       shards.push({
         id, saveCategory: 'skill_shard', rank: data.Rank, quantity: data.Grade,
         grade: data.Grade, equipped: data.Equipped, isOn: value.IsOn,
-        gradeValue: data.GradeValue, rankValue: data.RankValue,
+        gradeValue: data.GradeValue, rankValue: data.RankValue, linkedShard: value.shard,
         source: 'ShardPossession.m_Skill',
       });
     }
@@ -159,6 +159,11 @@ export function readBloodstainedSave(input) {
     throw new SaveFormatError('Only Bloodstained Story_Slot saves are supported; System/Classic saves are not collection saves');
   }
   const rawInventory = parseInventoryData(p.InventoryData), possession = parseShardPossession(p.ShardPossession);
+  let status = null;
+  if (Buffer.isBuffer(p.StatusData)) {
+    const r = bufferSection(p.StatusData, 'StatusData');
+    status = readProperties(r); nullPadding(r, 'StatusData'); endOfSection(r, 'StatusData');
+  }
   const rawRecords = parseGameRecord(p.GameRecord);
   const totalItem = countMap(rawRecords.m_TotalItem), totalConsumed = countMap(rawRecords.m_TotalItemConsumed);
   const inventory = rawInventory.items.map(item => {
@@ -189,11 +194,13 @@ export function readBloodstainedSave(input) {
   return {
     header, info, inventory, shards: [...shardMap.values()],
     equipmentSlots: rawInventory.equipmentSlots,
+    shardState: { attributes: possession.attributes, skills: possession.shards.filter(s => s.source === 'ShardPossession.m_Skill'),
+      currentSkillShardList: status?.CurrentSkillShardList ?? null },
     records: { totalItem, totalConsumed, totalKill: countMap(rawRecords.m_TotalKill), raw: rawRecords },
     map: { roomStates: p.m_RoomInfo ?? [], roomId: info.roomId, areaId: info.areaId, position: p.PCInfo?.Location ?? null },
     diagnostics: {
       inventoryEntries: inventory.length, shardEntries: shardMap.size,
-      characterMarker: rawInventory.characterMarker, saveVersion: rawInfo.Version,
+      inventorySeparatorByte: rawInventory.inventorySeparatorByte, saveVersion: rawInfo.Version,
       collectionEvidence: 'Current quantities, retained inventory entries plus positive GameRecord counts, and ShardPossession. GameRecord-only shard IDs are discovery hints, not proof of acquisition.',
     },
   };

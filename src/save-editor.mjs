@@ -6,8 +6,10 @@ import { INVENTORY_SETS, readBloodstainedSave } from './bloodstained-save.mjs';
 // Preserve unrelated raw bytes instead of serializing the collection snapshot.
 const CATEGORY_SET = Object.freeze({ weapon: 0, bullet: 1, body_armor: 2, head_armor: 3, accessory: 4,
   scarves: 5, potion: 6, food: 6, materials: 7, ingredients: 7, seed: 7,
-  conjure_shards: 10, directional_shards: 12 });
+  conjure_shards: 10, manipulative_shards: 11, directional_shards: 12,
+  passive_shards: 13, familiar_shards: 14, skill_shards: 15 });
 const STORY_SHARDS = new Set(['bloodsteel', 'reflectionray', 'aquastream', 'dimensionshift']);
+const NATIVE_SKILLS = new Set(['doublejump', 'invert', 'deepsinker', 'highjump', 'shortcut']);
 const key = id => id.toLocaleLowerCase('en-US');
 const fail = message => { throw new SaveFormatError(message); };
 const i32 = n => { const b = Buffer.alloc(4); b.writeInt32LE(n); return b; };
@@ -40,7 +42,7 @@ function saveSupport(save) {
   if (h?.className !== '/Script/ProjectBlood.PBSaveGameData' || h.saveVersion !== 2 || ![517, 522].includes(h.packageVersion) ||
       h.engine?.major !== 4 || h.engine.minor !== 22 || h.engine.patch !== 3) return '仅支持已验证的 UE4 4.22.3 主线存档格式';
   if (!/^Story_Slot\d{1,3}$/.test(info?.slotName ?? '')) return '仅支持主线 Story_Slot 存档';
-  if (save.diagnostics?.characterMarker !== 1 || info.playerType !== 'EPBGameModePlayer::Miriam') return '仅支持 Miriam 主线角色';
+  if (info.playerType !== 'EPBGameModePlayer::Miriam') return '仅支持 Miriam 主线角色';
   if (info.gameMode && info.gameMode !== 'EPBGameModeType::Normal') return '随机模式和特殊模式暂不支持编辑';
   if (save.diagnostics.saveVersion !== undefined && save.diagnostics.saveVersion !== 250310) return '此游戏存档版本尚未验证写入';
   return null;
@@ -49,7 +51,10 @@ function shardRule(item) {
   const rule = item.editRule;
   if (rule?.source !== 'local-game:PB_DT_ShardMaster') return null;
   if (!['minGrade', 'maxGrade', 'minRank', 'maxRank'].every(k => Number.isInteger(rule[k])) ||
-      rule.minGrade !== 1 || rule.maxGrade !== 9 || rule.minRank !== 1 || rule.maxRank !== 9) return null;
+      rule.minGrade !== 1 || rule.maxGrade !== 9 || rule.minRank < 1 || rule.minRank > 9 || rule.maxRank !== 9) return null;
+  // PB_DT_ShardMaster.minRank is 3 for some directional shards even though
+  // native possession Rank starts at 1; their saved RankValue still uses the
+  // minRankValue/maxRankValue endpoints over possession ranks 1 through 9.
   if (!['minGradeValue', 'maxGradeValue', 'minRankValue', 'maxRankValue'].every(k => Number.isFinite(rule[k]))) return null;
   return rule;
 }
@@ -67,27 +72,50 @@ export function getEditCapabilities(save, catalog) {
   const entries = catalog.entries.map(item => {
     const aliases = [...new Set([item.id, ...(item.aliases ?? [])].map(key))];
     const held = aliases.map(id => inventory.get(id)).find(Boolean), shard = aliases.map(id => possession.get(id)).find(Boolean);
-    const isShard = item.category.endsWith('_shards'), setIndex = CATEGORY_SET[item.category];
+    const isShard = item.category.endsWith('_shards'), isSkill = item.category === 'skill_shards', setIndex = CATEGORY_SET[item.category];
     let why = reason;
-    if (!why && setIndex === undefined) why = isShard ? '此类碎片涉及派生技能、属性、使魔或能力状态，暂不支持编辑' : '剧情重要物品、书籍和隐藏条目暂不支持编辑';
+    if (!why && setIndex === undefined) why = '剧情重要物品、书籍和隐藏条目暂不支持编辑';
     if (!why && aliases.some(id => duplicate.has(id))) why = '存档中有重复物品 ID，不能安全编辑';
     if (!why && held && held.setIndex !== setIndex) why = '存档分组与物品目录类别不一致';
     if (!why && !held && item.collectionScope === 'dlc') why = 'DLC 新增的资源与角色依赖尚未验证，暂不支持新增';
     const rule = isShard ? shardRule(item) : null;
-    if (!why && isShard && STORY_SHARDS.has(key(item.id))) why = '此碎片关联剧情或地图能力，暂不支持编辑';
+    if (!why && isSkill && !NATIVE_SKILLS.has(key(item.id))) why = '此条目是被动碎片 Rank 9 派生的永久技能或其他角色能力，需通过对应碎片的游戏内强化获得';
     if (!why && isShard && !rule) why = '缺少经过验证的本机碎片参数，请安装游戏并刷新目录';
+    if (!why && isShard && !held && item.listedInArchive === false) why = '此条目不在米利亚姆原生图鉴中，尚未验证其角色或特殊模式依赖；已持有时可编辑';
     if (!why && isShard && Boolean(held) !== Boolean(shard?.source)) why = '碎片库存与持有记录不完整，暂不支持修复';
-    if (!why && isShard && held) {
+    if (!why && isShard && !isSkill && held) {
       if (shard.source !== 'ShardPossession.m_Possession' || shard.saveCategory !== INVENTORY_SETS[setIndex] ||
           shard.grade !== held.quantity || !Number.isInteger(shard.rank) || shard.rank < 1 || shard.rank > 9 ||
           !Number.isInteger(shard.grade) || shard.grade < 0 || shard.grade > 9) why = '碎片库存、Grade、Rank 或分组不一致';
       else if (!close(shard.gradeValue, interpolate(rule.minGradeValue, rule.maxGradeValue, shard.grade, 1, 9)) ||
                !close(shard.rankValue, interpolate(rule.minRankValue, rule.maxRankValue, shard.rank, 1, 9))) why = '碎片参数与当前游戏表不匹配，可能来自其他版本或模组';
     }
+    if (!why && item.category === 'passive_shards') {
+      if (typeof rule.enchantAttribute !== 'string' || typeof rule.skillName !== 'string') why = '缺少被动碎片的属性及派生技能参数，请刷新本机目录';
+      else if (shard && (shard.rank === 9 || (save.shardState?.skills ?? []).some(s => key(s.id) === key(rule.skillName)))) why = '此被动碎片已达到 Rank 9 或关联永久技能，派生技能的等级联动尚未验证，暂不修改；未派生的碎片可编辑';
+      else {
+        const cached = (save.shardState?.attributes ?? []).filter(a => key(a.name) === key(rule.enchantAttribute));
+        if (rule.minGradeValue !== rule.maxGradeValue && cached.some(a => a.value !== 0)) why = '此被动碎片的属性缓存当前生效；请先在游戏中卸下并存档，再编辑数量，以保留已验证的属性状态';
+      }
+    }
+    if (!why && isSkill) {
+      const skills = save.shardState?.currentSkillShardList;
+      if (!Array.isArray(skills)) why = '存档缺少 StatusData.CurrentSkillShardList，无法安全解锁能力';
+      else if (skills.filter(s => aliases.includes(key(s.key))).length > 1) why = '技能启用记录包含重复 ID';
+      else if (held && (shard.source !== 'ShardPossession.m_Skill' || shard.grade !== held.quantity ||
+          key(shard.linkedShard ?? '') !== key(held.id) || !skills.some(s => aliases.includes(key(s.key)) && s.value === true))) why = '技能库存、持有和启用记录不一致，暂不自动修复';
+      else if (!held && skills.some(s => aliases.includes(key(s.key)))) why = '技能启用记录已存在但库存缺失，暂不自动修复';
+    }
     const nativeMax = item.editRule?.maxQuantity;
-    const maxQuantity = isShard ? 9 : Number.isInteger(nativeMax) && nativeMax > 0 ? Math.min(99, nativeMax) : item.category === 'potion' ? 9 : 99;
+    const maxQuantity = isSkill ? 1 : isShard ? 9 : Number.isInteger(nativeMax) && nativeMax > 0 ? Math.min(99, nativeMax) : item.category === 'potion' ? 9 : 99;
+    const help = isSkill ? '解锁将同步技能库存、碎片持有和启用记录；不修改剧情事件、地图或 Boss 状态。已解锁的技能不会重复添加。'
+      : item.category === 'familiar_shards' ? '使魔碎片确实有数量（Grade，1–9）；使魔经验和等级另存。解锁即获得 1 个，保留现有经验、Rank 和装备状态。'
+      : item.category === 'passive_shards' ? '修改数量及 GradeValue，保留 Rank。已生效的属性缓存和 Rank 9 派生技能需要额外联动，未验证的状态会具体说明。'
+      : STORY_SHARDS.has(key(item.id)) ? '这会授予碎片能力，但不代替剧情、Boss 或地图进度条件，可能提前改变探索流程。' : null;
     return { id: item.id, category: item.category, editable: !why, reason: why ?? null, minQuantity: 1, maxQuantity,
-      isShard, currentQuantity: held?.quantity ?? 0, action: held ? 'update' : 'add', ...(shard?.rank !== undefined ? { rank: shard.rank } : {}) };
+      isShard, editKind: isSkill ? 'unlock' : 'quantity', currentUnlocked: (held?.quantity ?? 0) > 0,
+      canUnlock: isShard && !(held?.quantity > 0) && !why, help, currentQuantity: held?.quantity ?? 0,
+      action: held ? 'update' : 'add', ...(shard?.rank !== undefined ? { rank: shard.rank } : {}) };
   });
   return { supported: !reason, reason, entries };
 }
@@ -118,6 +146,16 @@ function inventoryDocument(buffer) {
     }
     sets.push({ start, end: r.offset, entries });
   }
+  r.u8(); // Preserve the opaque InventoryData separator byte.
+  const start = r.offset, count = r.count(100000), entries = [];
+  for (let i = 0; i < count; i++) {
+    const entryStart = r.offset, id = r.string(), quantityOffset = r.offset, quantity = r.i32(), index = r.i32();
+    const rank = r.i32(), gradeValue = r.f32(), rankValue = r.f32(), unknown = r.i32();
+    const item = { id, quantity, index, setIndex: 15, start: entryStart, end: r.offset, quantityOffset, rank, gradeValue, rankValue, unknown };
+    entries.push(item); items.push(item);
+  }
+  sets.push({ start, end: r.offset, entries });
+  if (r.u8() !== 4 || r.offset !== r.end) fail('技能库存尾部无效');
   return { sets, items };
 }
 function newFlags(item) {
@@ -132,7 +170,7 @@ function newFlags(item) {
 }
 function editInventory(buffer, changes, catalogById) {
   const doc = inventoryDocument(buffer), edits = [];
-  for (let setIndex = 0; setIndex < 15; setIndex++) {
+  for (let setIndex = 0; setIndex < 16; setIndex++) {
     const set = doc.sets[setIndex], list = changes.filter(c => CATEGORY_SET[c.category] === setIndex);
     if (!list.length) continue;
     const modifications = [], additions = [];
@@ -142,7 +180,9 @@ function editInventory(buffer, changes, catalogById) {
       if (existing) modifications.push({ start: existing.quantityOffset - set.start, end: existing.quantityOffset + 4 - set.start, bytes: i32(change.after) });
       else {
         if (nextIndex > 2147483647) fail('物品索引超出范围');
-        additions.push(Buffer.concat([str(change.actualId), i32(change.after), i32(nextIndex++), newFlags(catalogById.get(key(change.id)))]));
+        const item = catalogById.get(key(change.id)), rule = shardRule(item);
+        const state = setIndex === 15 ? Buffer.concat([i32(1), f32(rule.minGradeValue), f32(rule.minRankValue), i32(0)]) : newFlags(item);
+        additions.push(Buffer.concat([str(change.actualId), i32(change.after), i32(nextIndex++), state]));
       }
     }
     modifications.push({ start: 0, end: 4, bytes: i32(set.entries.length + additions.length) });
@@ -190,9 +230,10 @@ function newShardState(quantity, rule) {
 }
 function editShards(buffer, changes, catalogById) {
   const groups = shardDocument(buffer), edits = [];
-  for (const [category, groupIndex] of [['conjure_shards', 0], ['directional_shards', 1]]) {
+  for (const [category, groupIndex] of [['conjure_shards', 0], ['directional_shards', 1], ['familiar_shards', 2], ['manipulative_shards', 3], ['passive_shards', 4], ['skill_shards', 4]]) {
     const list = changes.filter(c => c.category === category); if (!list.length) continue;
-    const group = groups[groupIndex], map = group.maps.get('m_Possession'), modifications = [], additions = [];
+    const isSkill = category === 'skill_shards', mapName = isSkill ? 'm_Skill' : 'm_Possession';
+    const group = groups[groupIndex], map = group.maps.get(mapName), modifications = [], additions = [];
     if (map && (map.keyType !== 'NameProperty' || map.valueType !== 'StructProperty')) fail('不支持的碎片持有映射');
     for (const change of list) {
       const rule = shardRule(catalogById.get(key(change.id))), existing = map?.entries.find(entry => key(entry.id) === key(change.actualId));
@@ -203,7 +244,13 @@ function editShards(buffer, changes, catalogById) {
           if (!field || field.size !== 4 || field.type !== (name === 'Grade' ? 'IntProperty' : 'FloatProperty')) fail('碎片字段格式无效');
           modifications.push({ start: field.valueStart - map.valueStart, end: field.end - map.valueStart, bytes });
         }
-      } else additions.push(Buffer.concat([str(change.actualId), newShardState(change.after, rule)]));
+      } else {
+        const state = newShardState(change.after, rule);
+        const skill = isSkill ? Buffer.concat([tag('IsOn', 'BoolProperty', Buffer.alloc(0), Buffer.from([0])),
+          tag('shard', 'NameProperty', str(change.actualId)),
+          tag('PossessionData', 'StructProperty', state, Buffer.concat([str('PBShardPossessionData'), Buffer.alloc(16)])), none()]) : state;
+        additions.push(Buffer.concat([str(change.actualId), skill]));
+      }
     }
     if (map) {
       modifications.push({ start: map.countOffset - map.valueStart, end: map.countOffset + 4 - map.valueStart, bytes: i32(map.count + additions.length) });
@@ -211,10 +258,24 @@ function editShards(buffer, changes, catalogById) {
       edits.push({ start: map.start, end: map.end, bytes: propertyBytes(buffer, map, payload) });
     } else {
       const payload = Buffer.concat([i32(0), i32(additions.length), ...additions]);
-      edits.push({ start: group.terminator, end: group.terminator, bytes: tag('m_Possession', 'MapProperty', payload, Buffer.concat([str('NameProperty'), str('StructProperty')])) });
+      edits.push({ start: group.terminator, end: group.terminator, bytes: tag(mapName, 'MapProperty', payload, Buffer.concat([str('NameProperty'), str('StructProperty')])) });
     }
   }
   return replace(buffer, edits);
+}
+function editStatus(buffer, changes) {
+  const list = changes.filter(c => c.category === 'skill_shards');
+  if (!list.length) return buffer;
+  const r = new BinaryReader(buffer), values = readProperties(r), layout = propertyLayout(values).get('CurrentSkillShardList');
+  if (r.i32() !== 0 || r.offset !== r.end || layout?.type !== 'MapProperty' || layout.keyType !== 'NameProperty' || layout.valueType !== 'BoolProperty') fail('技能启用记录格式尚未验证');
+  const m = new BinaryReader(buffer, layout.valueStart, layout.end), removed = m.count(100000);
+  for (let i = 0; i < removed; i++) m.string();
+  const countOffset = m.offset, count = m.count(100000), seen = new Set();
+  for (let i = 0; i < count; i++) { const id = key(m.string()); if (seen.has(id)) fail('技能启用记录包含重复 ID'); seen.add(id); if (m.u8() > 1) fail('技能启用记录布尔值无效'); }
+  if (m.offset !== m.end || list.some(c => seen.has(key(c.actualId)))) fail('技能启用记录已存在或长度不一致');
+  const payload = Buffer.concat([buffer.subarray(layout.valueStart, countOffset), i32(count + list.length), buffer.subarray(countOffset + 4, layout.end),
+    ...list.map(c => Buffer.concat([str(c.actualId), Buffer.from([1])]))]);
+  return replace(buffer, [{ start: layout.start, end: layout.end, bytes: propertyBytes(buffer, layout, payload) }]);
 }
 function trailerInfo(input, document) {
   const { buffer, propertiesEnd } = document, remaining = buffer.length - propertiesEnd;
@@ -234,19 +295,29 @@ export function buildEditedSave(input, requests, { catalog } = {}) {
   // Inspect all native maps, including duplicate possession IDs masked by the read model.
   shardDocument(parsed.properties.ShardPossession);
   for (const request of requests) {
-    if (!request || typeof request.id !== 'string' || !Object.keys(request).every(k => ['id', 'quantity'].includes(k))) fail('修改条目只能包含 id 和 quantity');
+    if (!request || typeof request.id !== 'string' || !Object.keys(request).every(k => ['id', 'quantity', 'unlock'].includes(k))) fail('修改条目只能包含 id 和 quantity，技能解锁使用 id 和 unlock');
     const item = lookup.get(key(request.id)); if (!item) fail(`未知物品 ID：${request.id}`);
     const identity = key(item.id); if (seen.has(identity)) fail(`重复修改物品：${item.id}`); seen.add(identity);
     const cap = caps.get(identity); if (!cap.editable) fail(`${item.id}：${cap.reason}`);
-    if (!Number.isSafeInteger(request.quantity) || request.quantity < cap.minQuantity || request.quantity > cap.maxQuantity) fail(`${item.id} 数量必须为 ${cap.minQuantity}–${cap.maxQuantity} 的正整数`);
+    let quantity;
+    if (cap.editKind === 'unlock') {
+      if (request.unlock !== true || Object.hasOwn(request, 'quantity')) fail(`${item.id} 只支持解锁（unlock: true），不编辑技能数量`);
+      quantity = cap.currentUnlocked ? cap.currentQuantity : 1;
+    } else {
+      if (Object.hasOwn(request, 'unlock')) fail(`${item.id} 请使用 quantity 设置碎片数量，解锁等于数量 1`);
+      quantity = request.quantity;
+      if (!Number.isSafeInteger(quantity) || quantity < cap.minQuantity || quantity > cap.maxQuantity) fail(`${item.id} 数量必须为 ${cap.minQuantity}–${cap.maxQuantity} 的正整数`);
+    }
     const aliases = new Set([item.id, ...(item.aliases ?? [])].map(key)), held = save.inventory.find(entry => aliases.has(key(entry.id)));
-    if (request.quantity !== cap.currentQuantity) changes.push({ id: item.id, actualId: held?.id ?? item.id, before: cap.currentQuantity, after: request.quantity, action: cap.action, category: item.category });
+    if (quantity !== cap.currentQuantity) changes.push({ id: item.id, actualId: held?.id ?? item.id, before: cap.currentQuantity, after: quantity, action: cap.action, category: item.category,
+      ...(cap.editKind === 'unlock' ? { editKind: 'unlock' } : {}) });
   }
   if (!changes.length) return { buffer: Buffer.from(input), changes: [], warnings: [] };
   const p = parsed.properties, sections = new Map([
     ['InventoryData', editInventory(p.InventoryData, changes, lookup)],
   ]);
   if (changes.some(c => c.category.endsWith('_shards'))) sections.set('ShardPossession', editShards(p.ShardPossession, changes, lookup));
+  if (changes.some(c => c.category === 'skill_shards')) sections.set('StatusData', editStatus(p.StatusData, changes));
   const edits = [];
   for (const [name, section] of sections) {
     const layout = parsed.document.tags.get(name);
@@ -266,5 +337,7 @@ export function buildEditedSave(input, requests, { catalog } = {}) {
   return { buffer: output, changes: changes.map(({ actualId, ...change }) => change), warnings: [
     '修改库存不会触发游戏事件、料理首次食用奖励或成就；游戏内收藏率仍需实际读档核验。',
     ...(changes.some(c => c.category.endsWith('_shards')) ? ['碎片按本机游戏表重算 GradeValue；Rank、RankValue 和装备状态保留，新碎片从 Rank 1 开始。'] : []),
+    ...(changes.some(c => c.category === 'familiar_shards') ? ['使魔数量对应 Grade；StatusData 中独立保存的使魔经验保持不变，新使魔从初始经验开始。'] : []),
+    ...(changes.some(c => c.category === 'skill_shards' || STORY_SHARDS.has(key(c.id))) ? ['能力解锁不修改剧情、Boss 或地图标记，可能提前改变探索流程；已解锁能力不重复添加。'] : []),
   ] };
 }

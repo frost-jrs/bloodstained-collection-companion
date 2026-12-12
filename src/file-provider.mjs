@@ -5,19 +5,26 @@ export const SLOT_PATTERN = /^Story_Slot\d{1,3}$/;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 /** Provider interface: listSlots(), readSlot(slotId). Future providers can use IPC from an in-game bridge. */
 export class FileSaveProvider {
-  constructor(directory) { this.directory = directory; }
+  constructor(directory) { this.directory = directory; this.selectedFiles = new Map(); }
+  // Only the desktop's native file picker supplies these paths. HTTP clients
+  // cannot nominate a filesystem path or enable writes to an uploaded copy.
+  selectExternalFile(id, file) {
+    if (!SLOT_PATTERN.test(id) || !path.isAbsolute(file)) throw new Error('Invalid selected save');
+    this.selectedFiles.set(id, path.resolve(file));
+  }
   fileFor(id) {
     if (!SLOT_PATTERN.test(id)) throw new Error('Only Story_Slot<number> main-story saves are supported');
-    return path.join(this.directory, `${id}.sav`);
+    return this.selectedFiles.get(id) || path.join(this.directory, `${id}.sav`);
   }
   async listSlots() {
     const names = await fs.readdir(this.directory);
     const slots = [];
     for (const fileName of names.filter(n => /^Story_Slot\d{1,3}\.sav$/.test(n))) {
-      const stat = await fs.stat(path.join(this.directory, fileName));
-      if (!stat.isFile()) continue;
       const id = fileName.slice(0, -4);
-      slots.push({ id, name: `主线存档 ${Number(id.slice(10)) + 1}`, fileName, modifiedAt: stat.mtime.toISOString(), size: stat.size });
+      const filePath = this.fileFor(id);
+      const stat = await fs.stat(filePath);
+      if (!stat.isFile()) continue;
+      slots.push({ id, name: `主线存档 ${Number(id.slice(10)) + 1}`, fileName, filePath, modifiedAt: stat.mtime.toISOString(), size: stat.size });
     }
     return slots.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   }

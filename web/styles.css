@@ -1745,11 +1745,86 @@ h1 {
   color:var(--muted);
   margin:7px 0 0
 }
+.edit-export-result .save-result-warning {
+  color:var(--gold)
+}
 .edit-download-link {
   display:inline-block;
   color:#d9bef4;
   text-decoration:underline;
   margin:7px 0
+}
+.edit-save-modes {
+  display:grid;
+  gap:10px;
+  border:1px solid var(--border);
+  border-radius:5px;
+  margin:22px 0 0;
+  padding:13px 15px
+}
+.edit-save-modes legend {
+  color:var(--muted);
+  font-size:11px;
+  padding:0 6px
+}
+.edit-save-modes label {
+  display:flex;
+  align-items:flex-start;
+  gap:10px;
+  cursor:pointer
+}
+.edit-save-modes input {
+  accent-color:var(--accent);
+  margin:3px 0 0
+}
+.edit-save-modes strong {
+  display:block;
+  font-size:11px;
+  font-weight:500
+}
+.edit-save-modes small {
+  display:block;
+  color:var(--muted);
+  font-size:10px;
+  margin-top:4px;
+  line-height:1.7
+}
+.edit-save-modes label:has(input:disabled) {
+  cursor:default;
+  opacity:.58
+}
+.edit-save-target {
+  color:var(--muted);
+  font-size:10px;
+  line-height:1.8;
+  padding:12px 2px 0;
+  overflow-wrap:anywhere
+}
+.edit-save-target strong {
+  display:block;
+  font-weight:500;
+  color:var(--accent)
+}
+.edit-save-target code {
+  display:block;
+  color:var(--text);
+  white-space:normal;
+  margin-top:4px
+}
+.edit-save-target p {
+  margin:5px 0 0
+}
+.quantity-editor .unlock-button {
+  white-space:nowrap
+}
+.quantity-editor:has(.unlock-button) {
+  flex-wrap:wrap
+}
+.edit-rule-help {
+  display:block;
+  max-width:220px;
+  white-space:normal;
+  line-height:1.7
 }
 @media(max-width:620px) {
   .editor-panel {

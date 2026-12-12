@@ -55,7 +55,7 @@ test('fresh checkout imports automatically, reuses matching data, and preserves 
   const {root,config}=await fixture(t),game=await fakeGame(root);let imports=0;
   const extractor=async(g,{outputDirectory,pakSignature})=>{
     imports++;assert.equal(g,game);await fs.mkdir(outputDirectory,{recursive:true});
-    const catalogue={nativeFlagsVerified:true,editRulesVersion:1,source:{game:g,paks:pakSignature},entries:[{id:'test'}],nativeCounts:{localized:1}};
+    const catalogue={nativeFlagsVerified:true,editRulesVersion:2,source:{game:g,paks:pakSignature},entries:[{id:'test'}],nativeCounts:{localized:1}};
     await fs.writeFile(path.join(outputDirectory,'catalog.json'),JSON.stringify(catalogue));return catalogue;
   };
   const options={root,discover:discovered(game),extractor,log:noLog};

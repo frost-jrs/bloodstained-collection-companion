@@ -95,6 +95,27 @@ try {
   assert.equal(readBloodstainedSave(Buffer.from(await editedResponse.arrayBuffer())).inventory.find(item => item.id === 'Potion').quantity, 7);
   assert.deepEqual(await fs.readFile(exported.backupFile), bytes);
   assert.deepEqual(await fs.readFile(path.join(home, 'data/local/imports/Story_Slot0.sav')), bytes);
+  assert.equal((await (await fetch(`${report.url}/api/features`)).json()).nativeSavePicker, true);
+  assert.equal(editOptions.directSave.supported, false, 'a browser-uploaded copy has no trusted original path');
+  // Exercise direct writes only against a separate synthetic game directory.
+  const gameDirectory = path.join(temporary, 'no-saves');
+  await fs.mkdir(gameDirectory);
+  const gameFile = path.join(gameDirectory, 'Story_Slot0.sav');
+  await fs.writeFile(gameFile, bytes);
+  const gameResponse = await fetch(`${report.url}/api/source`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: 'game' }) });
+  assert.equal(gameResponse.status, 200);
+  const gameOptions = await (await fetch(`${report.url}/api/edit/options`)).json();
+  assert.equal(gameOptions.directSave.filePath, gameFile);
+  const commitPreview = await (await fetch(`${report.url}/api/edit/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: 'game', slotId: 'Story_Slot0', baseHash: gameOptions.baseHash, changes: [{ id: 'Potion', quantity: 6 }] }) })).json();
+  const commitResponse = await fetch(`${report.url}/api/edit/save`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: commitPreview.token }) });
+  assert.equal(commitResponse.status, 200);
+  const committed = await commitResponse.json();
+  assert.equal(committed.saved, true);
+  assert.equal(readBloodstainedSave(await fs.readFile(gameFile)).inventory.find(item => item.id === 'Potion').quantity, 6);
+  assert.deepEqual(await fs.readFile(committed.backupFile), bytes);
+  assert.equal(committed.state.snapshot.level, 48);
+  await fetch(`${report.url}/api/source`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: 'imported' }) });
+  await fs.unlink(gameFile);
   assert.deepEqual(await fs.readdir(portable), [name]);
   second = spawn(exe, [], { env, cwd: portable, windowsHide: true, stdio: 'ignore' });
   const focused = await until(async () => { const value = JSON.parse(await fs.readFile(reportFile, 'utf8')); return value.secondInstanceCount >= 1 && value; }, 'second launch focuses first window');
@@ -102,7 +123,7 @@ try {
   await close();
   const resumed = await start(); assert.equal(resumed.source, 'imported'); assert.equal(resumed.error, null);
   assert.equal(resumed.snapshot.slotId, 'Story_Slot0'); await close();
-  console.log('Desktop EXE smoke passed: standalone window, no Node/browser dependency, Unicode/spaces, multiple character slots and role restrictions, save-only import, edit preview, original backup and edited save download, single instance, close stops service, restart restores import.');
+  console.log('Desktop EXE smoke passed: standalone window, no Node/browser dependency, Unicode/spaces, multiple character slots and role restrictions, native-picker capability, import, edit preview, backup, copy download, direct save to isolated synthetic game file, single instance, close stops service, restart restores import.');
 } finally {
   await fs.writeFile(closeFile, 'close').catch(() => {});
   for (const child of [second, launcher]) {

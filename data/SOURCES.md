@@ -43,11 +43,13 @@ node src/cli.mjs setup
 
 `data/local-game/` 包含从玩家游戏抽取的专有数据，已被 Git 忽略。它留在本机供个人使用；工程公开发布时只分发提取器、开源备用清单及其许可证，由使用者从自己的游戏生成本机数据。自动导入失败时回退开源目录，并保留诊断，不将缺少原生标志的备用目录冒充游戏官方计数范围。
 
-## 存档编辑参考与本机规则（v0.4.0）
+## 存档编辑参考与本机规则（v0.5.0）
 
 存档写入研究参考上述固定版本 BloodSaved 的 `Sections/InventoryData.cs`、`Sections/ShardPossession.cs` 和 `InventoryFlagBytes.cs`，借鉴原生分组、条目结构、标记解释和序列化规则，完整 MIT 版权与许可保留。实现采用本工程 JavaScript 的原始片段保留、局部重建、完整加扰与尾部校验，未内嵌上游程序。上游界面允许的所有修改不自动成为本工程支持范围。
 
-本机目录提取还读取 `PB_DT_ItemMaster` 的数量限制及 `PB_DT_ShardMaster` 的 Grade/Rank 范围与成长参数，生成带 `editRulesVersion: 1` 的本机规则。旧缓存会在准备目录时重建。这些提取结果仍仅保存在本机，公开工程与 EXE 不包含从玩家安装中提取的参数表。没有有效规则时，碎片编辑显示不可用，不采用猜测参数。普通物品可使用已映射类别的保守限制。
+本机目录提取还读取 `PB_DT_ItemMaster` 的数量限制及 `PB_DT_ShardMaster` 的 Grade/Rank 范围、成长参数、EnchantAttribute、SkillName 和 IsSkilled，生成带 `editRulesVersion: 2` 的本机规则。旧缓存会在准备目录时重建。这些提取结果仍仅保存在本机，公开工程与 EXE 不包含从玩家安装中提取的参数表。没有有效规则时，碎片编辑显示不可用，不采用猜测参数。普通物品可使用已映射类别的保守限制。
+
+BloodSaved 将 15 组库存之后的字节命名为 `_magicByte1`，仅原样读取和写回，没有将其解释为角色 ID。本项目旧版误将其作为角色校验条件，v0.5.0 已纠正并保留该字节。角色只来自 `Info.PlayerType`（字段省略时取 UE4 默认 Miriam）。使魔也使用 `m_Possession` 的 Grade 表示持有数量，不应将这个数量误认为使魔培养等级。原生能力解锁需要同步库存技能条目、`m_Skill` 和 StatusData 的启用列表；被动碎片的属性缓存及 Rank 9 派生技能未验证时继续保留原值并拒绝相关修改。上游的开放范围不自动证明这些联动已经完整处理。
 
 新增物品与已有条目修改分别验证；库存正整数不等于已消费料理、完成图鉴、触发剧情或解锁成就。当前未验证游戏原生百分比算法，仍保持 `nativeCompletionVerified=false`。
 

@@ -212,7 +212,8 @@ const entries = rows.map(row => {
   const shard = shardById.get(row.id);
   const ruleFields = ['minGrade', 'maxGrade', 'minRank', 'maxRank', 'minGradeValue', 'maxGradeValue', 'minRankValue', 'maxRankValue'];
   const editRule = shard && ruleFields.every(key => Number.isFinite(shard[key]))
-    ? { source: 'local-game:PB_DT_ShardMaster', ...Object.fromEntries(ruleFields.map(key => [key, shard[key]])) }
+    ? { source: 'local-game:PB_DT_ShardMaster', ...Object.fromEntries(ruleFields.map(key => [key, shard[key]])),
+      enchantAttribute: shard.EnchantAttribute, skillName: shard.SkillName, isSkilled: shard.IsSkilled }
     : Number.isInteger(row.max) && row.max > 0 ? { source: 'local-game:PB_DT_ItemMaster', maxQuantity: row.max } : null;
   return {
     id: row.id,
@@ -238,7 +239,7 @@ const generated = {
   schemaVersion: 1,
   sourceKind: 'local-game',
   nativeFlagsVerified: true,
-  editRulesVersion: 1,
+  editRulesVersion: 2,
   source: { game, type: 'read-only local PAK extraction', files: manifest, paks: pakSignature || allPaks.sort((a,b) => a.file.localeCompare(b.file, 'en')), openCatalogue: fallback.source },
   license: 'Locally extracted game data; personal use. Do not redistribute proprietary game resources. Open-source metadata licenses: see THIRD_PARTY_NOTICES.md.',
   collectionMetric: {

@@ -60,11 +60,11 @@ test('first refresh scans all slot identities, including unselected and unknown 
   await tracker.refresh();assert.equal(reads.length,5,'unchanged fingerprints reuse role metadata');
 });
 
-test('a contradictory marker cannot label a fallback Miriam enum as a supported Miriam slot',async()=>{
-  const provider={listSlots:async()=>[slot('Story_Slot0')],readSlot:async id=>({...roleSave(id,'Miriam','Zangetsu'),diagnostics:{characterMarker:6}})};
+test('a normal inventory separator value 9 does not hide a Miriam slot',async()=>{
+  const provider={listSlots:async()=>[slot('Story_Slot0')],readSlot:async id=>({...roleSave(id,'Miriam','Zangetsu'),diagnostics:{inventorySeparatorByte:9}})};
   const tracker=trackerFor(provider);await tracker.refresh();
-  assert.equal(tracker.state.slots[0].roleId,'unknown');assert.equal(tracker.state.slots[0].collectionSupported,false);
-  assert.match(tracker.state.slots[0].roleLabel,/角色标记 6/);assert.equal(tracker.state.snapshot.roleId,'unknown');
+  assert.equal(tracker.state.slots[0].roleId,'miriam');assert.equal(tracker.state.slots[0].collectionSupported,true);
+  assert.equal(tracker.state.slots[0].roleLabel,'Miriam');assert.equal(tracker.state.snapshot.roleId,'miriam');
 });
 
 test('a broken unselected slot has its own metadata error and does not hide good roles',async()=>{
