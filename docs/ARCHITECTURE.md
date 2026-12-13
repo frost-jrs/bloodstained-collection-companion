@@ -12,17 +12,17 @@ v0.4.1 的状态包含 `saveDirectorySource`（default/configured/imported）和
 
 ## 离线存档编辑（v0.5.0）
 
-编辑使用独立数据流：`FileSaveProvider.readSlotBytes → SaveEditService → buildEditedSave → 修改预览 → 原始字节备份 → 直接保存或新 .sav 下载`。当前收藏快照是合并展示模型，不作为完整存档的写回来源。写入器保留原始头部、未知属性、未修改片段及尾部结构，重建受影响的数组/属性长度；新增条目后对完整内容重新加扰，并核验/更新真实存档的尾部 MD5。角色只使用 `Info.PlayerType`（省略时为默认 Miriam），库存组之后的未明字节原样保留，不能用于推断角色。
+编辑使用独立数据流：`FileSaveProvider.readSlotBytes → SaveEditService → buildEditedSave → 修改预览 → 直接保存或新 .sav 下载`。当前收藏快照是合并展示模型，不作为完整存档的写回来源。写入器保留原始头部、未知属性、未修改片段及尾部结构，重建受影响的数组/属性长度；新增条目后对完整内容重新加扰，并核验/更新真实存档的尾部 MD5。角色只使用 `Info.PlayerType`（省略时为默认 Miriam），库存组之后的未明字节原样保留，不能用于推断角色。
 
 - `GET /api/edit/options?slot=Story_Slot0`：当前来源/槽位、原始 SHA-256、逐条可编辑性与数量上限，以及 `directSave={supported,filePath,reason}`。
 - `POST /api/edit/preview`：JSON `{source,slotId,baseHash,changes:[{id,quantity}]}`，原生能力使用 `{id,unlock:true}`。数量为目标绝对值，1 至 500 项；验证并生成内存中的预览，不写源档或备份。
-- `POST /api/edit/export`：JSON `{token}`。重新核对来源、槽位与原档哈希，创建原始字节备份，返回 `downloadUrl`、`backupFile` 和输出 SHA-256。
-- `POST /api/edit/save`：JSON `{token}`。只允许本机游戏来源或本次桌面原生选择的文件；不接受路径。检查游戏已退出、文件身份及 SHA-256、备份校验、同目录临时文件写入与 fsync、回读校验，再次检查源档和游戏进程，最终 rename 替换源文件。返回 `saved,filePath,backupFile,outputHash,state`。失败不回退为删除原文件或原位截断；同一令牌成功提交后重试返回原结果，不重复应用。系统或云同步进程仍可能在最终检查后写入，不能将哈希检查称为跨进程锁。
+- `POST /api/edit/export`：JSON `{token}`。重新核对来源、槽位与原档哈希，返回 `downloadUrl` 和输出 SHA-256。
+- `POST /api/edit/save`：JSON `{token}`。只允许本机游戏来源或本次桌面原生选择的文件；不接受路径。检查游戏已退出、文件身份及 SHA-256、同目录临时文件写入与 fsync、回读校验，再次检查源档和游戏进程，最终 rename 替换源文件。返回 `saved,filePath,outputHash,state`。失败不回退为删除原文件或原位截断；同一令牌成功提交后重试返回原结果，不重复应用。系统或云同步进程仍可能在最终检查后写入，不能将哈希检查称为跨进程锁。
 - `GET /api/edit/download?token=...`：只下载已确认预览的 `.sav` 副本，不接受文件系统路径。令牌为随机值，10 分钟失效；预览数量与内存用量有上限。
 
 普通物品使用正确的原生库存分组、稳定 ID 和规则上限；已有状态标记保留，新增条目使用核验规则。五类普通碎片编辑需要本机 `PB_DT_ShardMaster` 参数，同时同步库存与持有 Grade，并计算对应 GradeValue；已有 Rank、RankValue 和装备状态保留。被动条目额外检查 EnchantAttribute、SkillName 和已生效缓存／派生技能，不能确认联动时按条目阻止。五项原生能力只提供 unlock：联合增加技能库存、`m_Skill` 持有记录和 `StatusData.CurrentSkillShardList`，缺少必要结构时明确拒绝。钥匙/书籍、未映射 ID、非 Miriam 或未知模式/版本仍拒绝编辑。`GameRecord`、首次食用、商店和剧情等记录不作为库存数量一并重写，不承诺成就或原生收藏率变化。
 
-SSE 刷新不把草稿自动套用到新来源：界面冻结发生变化的编辑，保存端再次验证真实文件哈希。桌面下载仅允许自己的报告路由和含有效令牌的存档下载路由；修改副本通过原生保存对话框写入新文件，禁止覆盖现有文件，禁止写入游戏、导入与备份目录及其目录别名。原始备份保存在数据根 `data/local/edit-backups/`，按槽位与原始 SHA-256 命名并验证已存在副本。
+SSE 刷新不把草稿自动套用到新来源：界面冻结发生变化的编辑，保存端再次验证真实文件哈希。桌面下载仅允许自己的报告路由和含有效令牌的存档下载路由；修改副本通过原生保存对话框写入新文件，禁止覆盖现有文件，禁止写入游戏与导入目录及其目录别名。直接保存和另存均不生成额外备份。
 
 格式研究与字段解释参考 BloodSaved（MIT）：[InventoryData.cs](https://github.com/jeromydean/bloodsaved/blob/126be28ec24c978ad2390ea166c5a5a18073edbf/src/BloodSaved.Parsing/Sections/InventoryData.cs)、[ShardPossession.cs](https://github.com/jeromydean/bloodsaved/blob/126be28ec24c978ad2390ea166c5a5a18073edbf/src/BloodSaved.Parsing/Sections/ShardPossession.cs)。完整许可随程序分发，出处见 `THIRD_PARTY_NOTICES.md`。
 
@@ -39,7 +39,7 @@ SSE 刷新不把草稿自动套用到新来源：界面冻结发生变化的编�
 
 只绑定127.0.0.1，不开放任意文件路径读取接口。文件名严格限定为主线槽位。跨来源请求拒绝，无CORS放行。未来IPC需要独立鉴权和严格schema，不能开放任意脚本执行。
 
-存档导入先完整解析，再将字节通过临时文件写入工具自己的副本目录；读取与预览不修改原文件。`GET /api/features` 返回 `nativeSavePicker`；桌面 `POST /api/import/select` 只接受空 JSON 对象，由主进程系统文件选择框返回可信路径，再通过 provider 的会话映射读取所选原文件。列表提供实际 `filePath`，支持文件名不同的备份。源码网页上传 `/api/import` 没有原路径授权，只操作导入副本，并清除该槽位的旧会话映射。映射不持久化，重启后导入副本需重新打开原文件才可直接保存。直接保存成功时尽力更新重启可见的本机副本；缓存失败须报告原文件已保存，避免误报失败并引导重复提交。切换来源清空快照、指纹和槽位元信息，避免同名槽位混用。没有本机主线存档时，启动会恢复已有导入副本。
+网页存档导入先完整解析，再将字节通过临时文件写入工具自己的副本目录；读取与预览不修改原文件。`GET /api/features` 返回 `nativeSavePicker`；桌面 `POST /api/import/select` 只接受空 JSON 对象，由主进程系统文件选择框返回可信路径，再通过 provider 的会话映射读取所选原文件。列表提供实际 `filePath`，支持文件名不同的备份。源码网页上传 `/api/import` 没有原路径授权，只操作导入副本，并清除该槽位的旧会话映射。映射不持久化，重启后导入副本需重新打开原文件才可直接保存。桌面手动打开与保存均不写入导入缓存。切换来源清空快照、指纹和槽位元信息，避免同名槽位混用。没有本机主线存档时，启动会恢复已有导入副本。
 
 ## 桌面窗口、源码与独立 CLI
 

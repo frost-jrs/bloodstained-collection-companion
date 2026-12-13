@@ -1,7 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { ROOT } from './config.mjs';
 import { SLOT_PATTERN } from './file-provider.mjs';
 import { readBloodstainedSave } from './bloodstained-save.mjs';
 import { buildEditedSave, getEditCapabilities } from './save-editor.mjs';
@@ -17,9 +16,8 @@ export class SaveEditError extends Error {
 
 /** Preview in memory; export a copy or explicitly commit to a trusted source. */
 export class SaveEditService {
-  constructor(tracker, { backupDirectory = path.join(ROOT, 'data/local/edit-backups'), now = Date.now, gameProcesses = runningGameProcesses } = {}) {
+  constructor(tracker, { now = Date.now, gameProcesses = runningGameProcesses } = {}) {
     this.tracker = tracker;
-    this.backupDirectory = backupDirectory;
     this.now = now;
     this.previews = new Map();
     this.gameProcesses = gameProcesses;
@@ -62,11 +60,11 @@ export class SaveEditService {
     if (!edited.changes.length) throw new SaveEditError('目标数量与原存档相同，没有需要保存的修改。');
     this.prune();
     // Bounded memory, even if a client repeatedly asks to preview large saves.
-    const size = original.bytes.length + edited.buffer.length;
-    if (size > 64 * 1024 * 1024) throw new SaveEditError('修改后的存档超过支持的大小。');
-    while (this.previews.size >= 4 || [...this.previews.values()].reduce((sum, item) => sum + item.original.length + item.buffer.length, 0) + size > 128 * 1024 * 1024) this.previews.delete(this.previews.keys().next().value);
+    const size = edited.buffer.length;
+    if (size > 32 * 1024 * 1024) throw new SaveEditError('修改后的存档超过支持的大小。');
+    while (this.previews.size >= 4 || [...this.previews.values()].reduce((sum, item) => sum + item.buffer.length, 0) + size > 128 * 1024 * 1024) this.previews.delete(this.previews.keys().next().value);
     const token = randomBytes(24).toString('hex'), expiresAt = this.now() + TTL;
-    const value = { token, source, slotId, baseHash, original: Buffer.from(original.bytes), buffer: Buffer.from(edited.buffer), changes: edited.changes, warnings: edited.warnings || [], filename: `${slotId}.sav`, expiresAt, prepared: false, directSave: this.directSave(source, slotId) };
+    const value = { token, source, slotId, baseHash, buffer: Buffer.from(edited.buffer), changes: edited.changes, warnings: edited.warnings || [], filename: `${slotId}.sav`, expiresAt, prepared: false, directSave: this.directSave(source, slotId) };
     this.previews.set(token, value);
     return this.describe(value);
   }
@@ -79,29 +77,12 @@ export class SaveEditService {
     if (typeof token !== 'string' || !TOKEN.test(token) || !this.previews.has(token)) throw new SaveEditError('修改预览已失效，请重新预览。', 410);
     return this.previews.get(token);
   }
-  async backup(value) {
-    await fs.mkdir(this.backupDirectory, { recursive: true });
-    const backupFile = path.join(this.backupDirectory, `${value.slotId}-${value.baseHash}.sav`);
-    try {
-      const handle = await fs.open(backupFile, 'wx');
-      try { await handle.writeFile(value.original); await handle.sync(); } finally { await handle.close(); }
-    }
-    catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      if (digest(await fs.readFile(backupFile)) !== value.baseHash) throw new SaveEditError('同名原档备份校验失败，已停止保存。');
-    }
-    const backupStat = await fs.lstat(backupFile);
-    if (!backupStat.isFile() || backupStat.isSymbolicLink() || backupStat.nlink > 1) throw new SaveEditError('原档备份必须是独立的普通文件，已停止保存。');
-    if (digest(await fs.readFile(backupFile)) !== value.baseHash) throw new SaveEditError('原档备份校验失败，已停止保存。');
-    return backupFile;
-  }
   async export(token) {
     const value = this.get(token);
     const current = await this.source(value.source, value.slotId);
     if (current.hash !== value.baseHash) throw new SaveEditError('原存档已改变，已阻止保存过期修改。请重新读取后编辑。', 409);
-    const backupFile = await this.backup(value);
     value.prepared = true;
-    return { ...this.describe(value), backupFile, outputHash: digest(value.buffer), downloadUrl: `/api/edit/download?token=${value.token}` };
+    return { ...this.describe(value), outputHash: digest(value.buffer), downloadUrl: `/api/edit/download?token=${value.token}` };
   }
   async assertGameClosed() {
     let running;
@@ -127,7 +108,6 @@ export class SaveEditService {
         return stat;
       };
       const before = await validateSource();
-      const backupFile = await this.backup(value);
       temporary = path.join(path.dirname(target.filePath), `.bloodstained-${randomUUID()}.tmp`);
       const handle = await fs.open(temporary, 'wx', before.mode);
       try { await handle.writeFile(value.buffer); await handle.sync(); } finally { await handle.close(); }
@@ -141,22 +121,11 @@ export class SaveEditService {
       // Never delete the original first or fall back to truncating it in place.
       await fs.rename(temporary, target.filePath);
       temporary = undefined;
-      const result = { ...this.describe(value), saved: true, fileName: path.basename(target.filePath), filePath: target.filePath, backupFile, outputHash: digest(value.buffer) };
+      const result = { ...this.describe(value), saved: true, fileName: path.basename(target.filePath), filePath: target.filePath, outputHash: digest(value.buffer) };
       value.committed = result;
       try {
         if (digest(await fs.readFile(target.filePath)) !== result.outputHash) result.warnings = [...result.warnings, '文件已保存，但随后又被其他程序改动；请核对云同步和当前存档内容。'];
-      } catch { result.warnings = [...result.warnings, '文件已保存，但最终回读失败；请核对目标文件和备份。']; }
-      if (value.source === 'imported') {
-        // Keep the restart-visible imported copy current as well. A copy-cache
-        // failure cannot undo or conceal a successful write to the original.
-        const copy = path.join(this.tracker.providers.imported.directory, value.filename);
-        if (path.resolve(copy) !== target.filePath) {
-          const copyTemp = `${copy}.${randomUUID()}.tmp`;
-          try { await fs.copyFile(target.filePath, copyTemp); await fs.rename(copyTemp, copy); }
-          catch { result.warnings = [...result.warnings, '原文件已保存，但本机导入副本未能更新；下次请重新打开原文件。']; }
-          finally { await fs.rm(copyTemp, { force: true }).catch(() => {}); }
-        }
-      }
+      } catch { result.warnings = [...result.warnings, '文件已保存，但最终回读失败；请核对目标文件。']; }
       try { if (this.tracker.refresh) result.state = await this.tracker.refresh(true); }
       catch { result.warnings = [...result.warnings, '原文件已保存，界面刷新失败，请重新读取。']; }
       return result;

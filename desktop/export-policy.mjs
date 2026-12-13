@@ -1,3 +1,7 @@
+export function isGuideUrl(url) {
+  return /^https:\/\/gamegene\.cn\/wiki\/(196|198|20[2-9]|21[0-9]|220|221|240)$/.test(url);
+}
+
 import fs from 'node:fs/promises';
 import path from 'node:path';
 

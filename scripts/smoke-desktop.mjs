@@ -93,7 +93,8 @@ try {
   assert.equal(editedResponse.status, 200);
   const { readBloodstainedSave } = await import('../src/bloodstained-save.mjs');
   assert.equal(readBloodstainedSave(Buffer.from(await editedResponse.arrayBuffer())).inventory.find(item => item.id === 'Potion').quantity, 7);
-  assert.deepEqual(await fs.readFile(exported.backupFile), bytes);
+  assert.equal(exported.backupFile, undefined);
+  await assert.rejects(fs.stat(path.join(home, 'data/local/edit-backups')), {code:'ENOENT'});
   assert.deepEqual(await fs.readFile(path.join(home, 'data/local/imports/Story_Slot0.sav')), bytes);
   assert.equal((await (await fetch(`${report.url}/api/features`)).json()).nativeSavePicker, true);
   assert.equal(editOptions.directSave.supported, false, 'a browser-uploaded copy has no trusted original path');
@@ -112,7 +113,8 @@ try {
   const committed = await commitResponse.json();
   assert.equal(committed.saved, true);
   assert.equal(readBloodstainedSave(await fs.readFile(gameFile)).inventory.find(item => item.id === 'Potion').quantity, 6);
-  assert.deepEqual(await fs.readFile(committed.backupFile), bytes);
+  assert.equal(committed.backupFile, undefined);
+  await assert.rejects(fs.stat(path.join(home, 'data/local/edit-backups')), {code:'ENOENT'});
   assert.equal(committed.state.snapshot.level, 48);
   await fetch(`${report.url}/api/source`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: 'imported' }) });
   await fs.unlink(gameFile);
@@ -123,7 +125,7 @@ try {
   await close();
   const resumed = await start(); assert.equal(resumed.source, 'imported'); assert.equal(resumed.error, null);
   assert.equal(resumed.snapshot.slotId, 'Story_Slot0'); await close();
-  console.log('Desktop EXE smoke passed: standalone window, no Node/browser dependency, Unicode/spaces, multiple character slots and role restrictions, native-picker capability, import, edit preview, backup, copy download, direct save to isolated synthetic game file, single instance, close stops service, restart restores import.');
+  console.log('Desktop EXE smoke passed: standalone window, no Node/browser dependency, Unicode/spaces, multiple character slots and role restrictions, native-picker capability, import, edit preview, no automatic backup, copy download, direct save to isolated synthetic game file, single instance, close stops service, restart restores import.');
 } finally {
   await fs.writeFile(closeFile, 'close').catch(() => {});
   for (const child of [second, launcher]) {

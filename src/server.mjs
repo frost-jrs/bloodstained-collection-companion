@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ASSET_ROOT } from './config.mjs';
-import { importSave, MAX_IMPORT_BYTES } from './imported-saves.mjs';
+import { importSave, validateSave, MAX_IMPORT_BYTES } from './imported-saves.mjs';
 import { SaveEditService } from './save-edit-service.mjs';
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 const STATIC = new Map([['/', 'index.html'], ['/index.html', 'index.html'], ['/styles.css', 'styles.css'], ['/app.js', 'app.js'], ['/style.css', 'style.css']]);
@@ -42,7 +42,7 @@ export function createServer(tracker, config, { editService = new SaveEditServic
         if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length) return json(res, 400, { error: '选择原存档不接受文件路径或参数。' });
         const selected = await selectSaveFile();
         if (!selected) return json(res, 200, { canceled: true });
-        const imported = await importSave(selected.bytes, path.basename(selected.filePath), tracker.importDirectory);
+        const imported = validateSave(selected.bytes, path.basename(selected.filePath));
         tracker.providers.imported.selectExternalFile(imported.slotId, selected.filePath);
         return json(res, 200, await tracker.setSource('imported', imported.slotId));
       }

@@ -26,11 +26,11 @@ async function fixture(t) {
   tracker.providers = { game: new FileSaveProvider(directory), imported: new FileSaveProvider(path.join(root, 'imports')) };
   tracker.catalog = JSON.parse(await fs.readFile(new URL('../data/catalog.json', import.meta.url), 'utf8'));
   let clock = Date.now();
-  const service = new SaveEditService(tracker, { backupDirectory, now: () => clock, gameProcesses: async () => [] });
+  const service = new SaveEditService(tracker, { now: () => clock, gameProcesses: async () => [] });
   return { root, file, bytes, tracker, service, backupDirectory, advance: ms => { clock += ms; } };
 }
 
-test('preview is read-only; export backs up original bytes and returns a separately validated save', async t => {
+test('preview is read-only; export leaves the original intact and returns a separately validated save', async t => {
   const f = await fixture(t);
   const options = await f.service.options();
   assert.equal(options.supported, true);
@@ -39,15 +39,15 @@ test('preview is read-only; export backs up original bytes and returns a separat
   assert.deepEqual(await fs.readFile(f.file), f.bytes);
   assert.throws(() => f.service.download(preview.token), /预览/);
   const exported = await f.service.export(preview.token);
-  assert.deepEqual(await fs.readFile(exported.backupFile), f.bytes);
+  assert.equal(exported.backupFile, undefined);
   const artifact = f.service.download(preview.token);
   assert.equal(readBloodstainedSave(artifact.buffer).inventory.find(item => item.id === 'Potion').quantity, 8);
   assert.deepEqual(await fs.readFile(f.file), f.bytes);
   await f.service.export(preview.token);
-  assert.equal((await fs.readdir(f.backupDirectory)).length, 1);
+  assert.deepEqual(await fs.readdir(f.root), ['saves']);
 });
 
-test('source changes, slot switches, expired tokens and corrupted existing backups stop export', async t => {
+test('source changes, slot switches, and expired tokens stop export', async t => {
   const f = await fixture(t), options = await f.service.options();
   const request = { source: 'game', slotId: 'Story_Slot0', baseHash: options.baseHash, changes: [{ id: 'Potion', quantity: 8 }] };
   const preview = await f.service.preview(request);
@@ -58,9 +58,6 @@ test('source changes, slot switches, expired tokens and corrupted existing backu
   f.tracker.state.source = 'imported';
   await assert.rejects(f.service.export(preview.token), error => error.status === 409);
   f.tracker.state.source = 'game';
-  await fs.mkdir(f.backupDirectory);
-  await fs.writeFile(path.join(f.backupDirectory, `Story_Slot0-${options.baseHash}.sav`), 'corrupted');
-  await assert.rejects(f.service.export(preview.token), /备份校验/);
   f.advance(11 * 60 * 1000);
   assert.throws(() => f.service.download(preview.token), error => error.status === 410);
   await assert.rejects(f.service.preview({ ...request, changes: [], path: f.file }), /请求/);
@@ -107,13 +104,13 @@ async function prepare(f, quantity = 8) {
   return f.service.preview({ source: f.tracker.state.source, slotId: 'Story_Slot0', baseHash: options.baseHash, changes: [{ id: 'Potion', quantity }] });
 }
 
-test('direct save replaces the selected file, keeps verified original backup and is idempotent', async t => {
+test('direct save replaces the selected file, creates no backup and is idempotent', async t => {
   const f = await fixture(t), preview = await prepare(f);
   assert.equal(preview.directSave.filePath, f.file);
   const result = await f.service.save(preview.token);
   assert.equal(result.saved, true);
   assert.equal(result.filePath, f.file);
-  assert.deepEqual(await fs.readFile(result.backupFile), f.bytes);
+  assert.equal(result.backupFile, undefined);
   assert.equal(readBloodstainedSave(await fs.readFile(f.file)).inventory.find(item => item.id === 'Potion').quantity, 8);
   assert.deepEqual(await f.service.save(preview.token), result);
   assert.notEqual((await f.service.options()).baseHash, preview.baseHash);
@@ -135,11 +132,8 @@ test('running game, unavailable process query and last-moment source changes sto
   assert.deepEqual(await fs.readdir(path.dirname(f.file)), ['Story_Slot0.sav']);
 });
 
-test('corrupt backup and linked target never overwrite the selected file', async t => {
+test('linked target never overwrite the selected file', async t => {
   const f = await fixture(t), preview = await prepare(f);
-  await fs.mkdir(f.backupDirectory);
-  await fs.writeFile(path.join(f.backupDirectory, `Story_Slot0-${preview.baseHash}.sav`), 'bad backup');
-  await assert.rejects(f.service.save(preview.token), /备份校验/);
   assert.deepEqual(await fs.readFile(f.file), f.bytes);
   const link = path.join(f.root, 'linked.sav'); await fs.link(f.file, link);
   await assert.rejects(f.service.save(preview.token), /硬链接/);
@@ -158,8 +152,8 @@ test('native-selected original can be saved; web upload copy cannot target an ar
   preview = await prepare(f);
   const result = await f.service.save(preview.token);
   assert.equal(result.filePath, f.file);
-  assert.deepEqual(await fs.readFile(path.join(directory, 'Story_Slot0.sav')), await fs.readFile(f.file));
-  assert.deepEqual(await fs.readFile(result.backupFile), f.bytes);
+  assert.deepEqual(await fs.readFile(path.join(directory, 'Story_Slot0.sav')), f.bytes);
+  assert.equal(result.backupFile, undefined);
 });
 
 test('HTTP direct-save endpoint accepts only a token and writes only the preselected source', async t => {
@@ -192,6 +186,8 @@ test('native picker trusts only returned selection; later browser upload clears 
   assert.equal(selections, 0);
   assert.equal((await select({})).status, 200);
   assert.equal((await f.service.options()).directSave.filePath, f.file);
+  assert.equal((await f.tracker.providers.imported.listSlots())[0].filePath, f.file);
+  await assert.rejects(fs.stat(f.tracker.importDirectory), { code: 'ENOENT' });
   await fetch(origin + '/api/import?name=backup.sav', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f.bytes });
   assert.equal((await f.service.options()).directSave.supported, false);
   assert.deepEqual(await fs.readFile(f.file), f.bytes);

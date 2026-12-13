@@ -1,3 +1,33 @@
+.guide-strip,.guide-strip nav {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+}
+.guide-strip,.shard-check {
+  margin:12px 0;
+  background:var(--panel);
+  padding:12px 16px;
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  font-size:13px;
+}
+.guide-strip {justify-content:space-between;color:var(--muted)}
+.guide-link {
+  display:inline-block;
+  padding:5px 9px;
+  border-radius:6px;
+  color:var(--accent);
+  background:#c3a0ed10;
+  text-decoration:none;
+  position:relative;
+}
+.guide-link + .guide-link {margin-left:5px}
+.guide-link:hover,.guide-link:focus-visible {background:#c3a0ed26;color:var(--text)}
+.shard-check summary {color:var(--gold);cursor:pointer;line-height:1.7}
+.shard-check p {color:var(--muted);line-height:1.7}
+.shard-check ul {max-height:275px;overflow:auto;padding-left:18px}
+.shard-check li {margin:6px 0;overflow-wrap:anywhere}
 :root {
   --bg:#121018;
   --sidebar:#0e0d13;

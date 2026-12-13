@@ -20,7 +20,7 @@
         <div class="sidebar-kicker">YOUR FIELD JOURNAL</div>
         <nav class="main-nav" aria-label="功能">
           <button id="collection-tab" class="nav-item active" type="button" aria-current="page"><span aria-hidden="true">◈</span> 收藏图鉴 <span class="nav-count" id="nav-missing">—</span></button>
-          <button id="map-tab" class="nav-item" type="button"><span aria-hidden="true">⌖</span> 探索地图 <span class="soon">后续版本</span></button>
+          <button id="map-tab" class="nav-item" type="button"><span aria-hidden="true">⌖</span> 探索地图 <span class="soon">外部图鉴</span></button>
         </nav>
         <div class="sidebar-rule"></div>
         <div class="sidebar-kicker">COLLECTIONS <span>分类概览</span></div>
@@ -72,6 +72,8 @@
               <div class="editor-actions"><span id="edit-draft-count">尚无待修改</span><button id="edit-clear" class="subtle-button" type="button" disabled>清空修改</button><button id="edit-preview" class="subtle-button accent-button" type="button" disabled>预览并保存存档</button></div>
             </div>
           </section>
+          <div class="guide-strip"><span>GameGene · 位置与获取</span><nav id="guide-links" aria-label="当前类别推荐图鉴"></nav></div>
+          <details id="shard-check" class="shard-check" hidden><summary id="shard-summary"></summary><p id="shard-advice"></p><ul id="shard-list"></ul></details>
           <div class="filter-bar">
             <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="search-input" type="search" placeholder="搜索名称、英文名或物品 ID…" aria-label="搜索名称、英文名或物品 ID" autocomplete="off"></div>
             <label class="visually-hidden" for="category-select">收藏类别</label><select id="category-select"><option value="all">全部类别</option></select>
@@ -81,21 +83,21 @@
           <div id="loading-state" class="empty-state"><div class="empty-sigil" aria-hidden="true">✦</div><h3>正在翻开收藏记录</h3><p>读取本地存档与物品目录…</p></div>
           <div id="empty-state" class="empty-state" hidden><div class="empty-sigil" aria-hidden="true">◇</div><h3 id="empty-title">没有匹配的内容</h3><p id="empty-description">调整关键词或筛选条件，查看其他收藏。</p><button id="clear-filters" class="subtle-button" type="button">清除筛选</button></div>
           <div id="table-wrap" class="table-wrap" hidden><table class="collection-table"><caption class="visually-hidden">收藏物品和碎片，可展开每一行查看详细信息</caption><thead><tr><th scope="col" class="item-column">名称 <span class="table-hint">点击查看详情</span></th><th scope="col">类别</th><th scope="col">状态</th><th scope="col" class="number-column">持有</th><th scope="col">等级 / 品级</th><th scope="col">物品 ID</th><th id="edit-column-heading" scope="col" class="edit-column" hidden>目标数量 / 操作</th></tr></thead><tbody id="collection-rows"></tbody></table></div>
-          <div id="list-footer" class="list-footer" hidden><span id="visible-count"></span><span>位置数据将在后续版本接入</span></div>
+          <div id="list-footer" class="list-footer" hidden><span id="visible-count"></span><span>展开物品可查看对应图鉴</span></div>
           <button id="show-more" class="show-more subtle-button" type="button" hidden>显示更多</button>
         </section>
 
         <section id="map-content" class="map-view" aria-labelledby="map-title" hidden><div class="map-placeholder" aria-hidden="true"><span class="map-grid"></span><span class="map-pin">⌖</span></div><div class="eyebrow">THE NEXT CHAPTER</div><h2 id="map-title">让收藏，落在地图上。</h2><p>未来可将缺失物品关联到房间、敌人和宝箱，<br>并在游戏内的小界面中查看。</p><div class="map-note">当前版本提供存档收藏查看。尚未接入经过验证的位置数据。</div><button id="back-to-collection" class="primary-button" type="button">返回收藏图鉴 <span aria-hidden="true">→</span></button></section>
 
-        <footer class="page-footer"><span>非官方社区工具 · Bloodstained Collection Companion</span><details><summary>存档读取与编辑信息</summary><p id="save-directory">尚未取得存档目录</p><p>显示的是最近一次保存的状态。可直接保存到选中文件，或另存新存档；保存前自动备份原文件。直接保存前请退出游戏，保存后留意云同步是否覆盖本地文件。收藏口径与游戏内统计可能不同，请以类别说明为准。</p></details></footer>
+        <footer class="page-footer"><span>非官方社区工具 · Bloodstained Collection Companion</span><details><summary>存档读取与编辑信息</summary><p id="save-directory">尚未取得存档目录</p><p>显示的是最近一次保存的状态。可直接保存到选中文件，或另存新存档；不会自动备份。直接保存前请退出游戏，保存后留意云同步是否覆盖本地文件。收藏口径与游戏内统计可能不同，请以类别说明为准。</p></details></footer>
       </main>
     </div>
     <dialog id="edit-preview-dialog" class="edit-preview-dialog" aria-labelledby="edit-preview-title" aria-describedby="edit-preview-description">
       <div class="edit-preview-heading"><div><div class="eyebrow">REVIEW YOUR CHANGES</div><h2 id="edit-preview-title">确认存档修改</h2></div><button id="edit-preview-close" class="icon-button" type="button" aria-label="关闭修改预览">×</button></div>
-      <p id="edit-preview-description">核对以下修改，并选择保存方式。保存前会重新校验源存档并自动备份。</p>
+      <p id="edit-preview-description">核对以下修改，并选择保存方式。保存前会重新校验源存档。</p>
       <div id="edit-preview-warnings" class="edit-preview-warnings"></div>
       <div class="edit-preview-table-wrap"><table class="edit-preview-table"><thead><tr><th scope="col">物品</th><th scope="col">原数量 / 状态</th><th scope="col">目标数量 / 状态</th><th scope="col">操作</th></tr></thead><tbody id="edit-preview-rows"></tbody></table></div>
-      <fieldset id="edit-save-modes" class="edit-save-modes"><legend>保存方式</legend><label><input id="edit-mode-direct" type="radio" name="edit-save-mode" value="direct"><span><strong>直接保存到选中存档</strong><small>自动备份原文件；保存完成后可启动游戏。</small></span></label><label><input id="edit-mode-copy" type="radio" name="edit-save-mode" value="copy" checked><span><strong>另存修改副本</strong><small>生成新 .sav 文件，之后自行替换游戏存档。</small></span></label></fieldset>
+      <fieldset id="edit-save-modes" class="edit-save-modes"><legend>保存方式</legend><label><input id="edit-mode-direct" type="radio" name="edit-save-mode" value="direct"><span><strong>直接保存到选中存档</strong><small>覆盖原文件，不创建备份。</small></span></label><label><input id="edit-mode-copy" type="radio" name="edit-save-mode" value="copy" checked><span><strong>另存修改副本</strong><small>自选目录保存修改后的 .sav，保留原文件。</small></span></label></fieldset>
       <div id="edit-save-target" class="edit-save-target" role="status"></div>
       <div id="edit-export-result" class="edit-export-result" role="status" hidden></div>
       <div id="edit-preview-error" class="editor-error" role="alert" hidden></div>

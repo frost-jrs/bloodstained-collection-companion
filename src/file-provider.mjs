@@ -17,12 +17,22 @@ export class FileSaveProvider {
     return this.selectedFiles.get(id) || path.join(this.directory, `${id}.sav`);
   }
   async listSlots() {
-    const names = await fs.readdir(this.directory);
+    const names = await fs.readdir(this.directory).catch(error => {
+      if (error.code === 'ENOENT' && this.selectedFiles.size) return [];
+      throw error;
+    });
+    for (const id of this.selectedFiles.keys()) {
+      if (!names.includes(id + '.sav')) names.push(id + '.sav');
+    }
     const slots = [];
     for (const fileName of names.filter(n => /^Story_Slot\d{1,3}\.sav$/.test(n))) {
       const id = fileName.slice(0, -4);
       const filePath = this.fileFor(id);
-      const stat = await fs.stat(filePath);
+      const stat = await fs.stat(filePath).catch(error => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (!stat) continue;
       if (!stat.isFile()) continue;
       slots.push({ id, name: `主线存档 ${Number(id.slice(10)) + 1}`, fileName, filePath, modifiedAt: stat.mtime.toISOString(), size: stat.size });
     }

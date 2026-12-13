@@ -288,11 +288,16 @@ test('local real saves can be edited only in memory; unrelated sections and sour
   for (const name of fs.readdirSync(localDirectory).filter(n => /^Story_Slot\d+\.sav$/.test(n))) {
     const filename = path.join(localDirectory, name), source = fs.readFileSync(filename), hash = createHash('sha256').update(source).digest('hex');
     const capabilities = getEditCapabilities(readBloodstainedSave(source), c); if (!capabilities.supported) continue;
-    const held = capabilities.entries.find(x => x.editable && x.isShard && x.currentQuantity > 0);
-    const missing = capabilities.entries.find(x => x.editable && x.isShard && x.action === 'add');
-    assert.ok(held); assert.ok(missing);
-    const changes = [{ id: held.id, quantity: held.currentQuantity === 9 ? 8 : held.currentQuantity + 1 }, { id: missing.id, quantity: 1 }];
+    const shards = capabilities.entries.filter(x => x.editable && x.isShard && x.editKind === 'quantity');
+    const held = shards.find(x => x.currentQuantity > 0);
+    const missing = shards.find(x => x.action === 'add');
+    const changes = [];
+    if (held) changes.push({ id: held.id, quantity: held.currentQuantity === 9 ? 8 : held.currentQuantity + 1 });
+    if (missing) changes.push({ id: missing.id, quantity: 1 });
+    assert.ok(changes.length, 'expected at least one editable shard');
     const output = buildEditedSave(source, changes, { catalog: c }).buffer, before = parseGvas(source), after = parseGvas(output);
+    const updated = readBloodstainedSave(output);
+    for (const change of changes) assert.equal(updated.shards.find(item => item.id.toLowerCase() === change.id.toLowerCase())?.grade, change.quantity);
     for (const name of before.document.tags.keys()) if (!['InventoryData', 'ShardPossession'].includes(name)) assert.deepEqual(rawTag(after, name), rawTag(before, name), name);
     assert.deepEqual(createHash('md5').update(output.subarray(0, -16)).digest(), output.subarray(-16));
     assert.deepEqual(buildEditedSave(source, [], { catalog: c }).buffer, source);

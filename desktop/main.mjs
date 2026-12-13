@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, session } from 'electron';
+import { app, BrowserWindow, dialog, Menu, session, shell } from 'electron';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -6,7 +6,7 @@ import { ASSET_ROOT, ROOT, VERSION, loadConfig } from '../src/config.mjs';
 import { CollectionTracker } from '../src/tracker.mjs';
 import { createServer } from '../src/server.mjs';
 import { prepareCatalog } from '../src/setup.mjs';
-import { exportRequest, validateExportPath, validateEditedSavePath } from './export-policy.mjs';
+import { exportRequest, validateExportPath, validateEditedSavePath, isGuideUrl } from './export-policy.mjs';
 import { readBloodstainedSave } from '../src/bloodstained-save.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -59,7 +59,7 @@ async function saveReport(item, origin, config) {
   });
   if (chosen.canceled || !chosen.filePath || stopping) return;
   try {
-    const protectedDirectories = [config.saveDirectory, tracker.importDirectory, path.join(ROOT, 'data/local/edit-backups')];
+    const protectedDirectories = [config.saveDirectory, tracker.importDirectory];
     const destination = isSave ? await validateEditedSavePath(chosen.filePath, protectedDirectories) : await validateExportPath(chosen.filePath, request.format, protectedDirectories);
     const response = await fetch(request.url, { signal: AbortSignal.timeout(15000), redirect: 'error' });
     if (!response.ok) throw new Error((await response.json()).error || '导出失败。');
@@ -106,7 +106,7 @@ async function start() {
     choosingSave = true;
     try {
       const selected = await dialog.showOpenDialog(window, {
-        title: '选择原存档（支持备份后直接保存）',
+        title: '打开存档文件',
         defaultPath: config.saveDirectory,
         filters: [{ name: 'Bloodstained 主线存档', extensions: ['sav'] }],
         properties: ['openFile', 'dontAddToRecent'],
@@ -142,7 +142,10 @@ async function start() {
     webPreferences: { session: desktopSession, contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, devTools: false, spellcheck: false },
   });
   window.setMenu(null);
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (isGuideUrl(url)) void shell.openExternal(url).catch(() => dialog.showErrorBox('无法打开图鉴', url));
+    return { action: 'deny' };
+  });
   window.webContents.on('will-navigate', (event, url) => { if (url !== localUrl && url !== `${origin}/index.html`) event.preventDefault(); });
   window.webContents.on('will-attach-webview', event => event.preventDefault());
   window.on('page-title-updated', event => event.preventDefault());

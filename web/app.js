@@ -269,7 +269,7 @@
       errorBox.append(reload);
     }
     const options = editor.options;
-    $("editor-status").textContent = editor.busy ? "正在读取此存档的可编辑条目…" : options?.supported ? `编辑绑定：${options.source === "imported" ? "手动打开的存档" : "游戏存档"} · ${options.slotId}。${options.directSave?.supported ? "可直接保存到选中文件，保存前自动备份。" : "此来源可另存修改副本。"}筛选只影响显示，待修改清单会保留。` : "当前编辑尚不可用。";
+    $("editor-status").textContent = editor.busy ? "正在读取此存档的可编辑条目…" : options?.supported ? `编辑绑定：${options.source === "imported" ? "手动打开的存档" : "游戏存档"} · ${options.slotId}。${options.directSave?.supported ? "可直接保存到选中文件，不会自动备份。" : "此来源可另存修改副本。"}筛选只影响显示，待修改清单会保留。` : "当前编辑尚不可用。";
     $("edit-draft-count").textContent = `${editor.drafts.size ? `${editor.drafts.size} 项待修改` : "尚无待修改"}${editor.invalid.size ? ` · ${editor.invalid.size} 项输入需修正` : ""}`;
     $("edit-clear").disabled = blocked || !hasDrafts();
     $("edit-preview").disabled = blocked || !editor.drafts.size || Boolean(editor.invalid.size || editor.conflict || !options?.supported || state.stale);
@@ -455,13 +455,13 @@
     target.replaceChildren();
     if (editor.saveMode === "direct") {
       target.append(element("strong", "", "将直接写入此文件："), element("code", "", directSave.filePath || "目标路径不可用"));
-      target.append(element("p", "", "请先完全退出游戏。保存前会备份原文件并检查文件是否变化；保存后无需手动替换。"));
+      target.append(element("p", "", "请先完全退出游戏。程序会检查文件变化，确认后覆盖原文件，不自动备份。"));
     } else {
-      target.append(element("p", "", "将生成修改副本并自动备份源存档；源文件不会被覆盖。"));
+      target.append(element("p", "", "自行选择修改副本的保存位置，原文件保持不变。"));
       if (!directSave?.supported) target.append(element("p", "", directSave?.reason || "此来源没有可验证的原文件路径。要直接保存，请选择游戏存档来源，或在桌面版使用“打开存档文件”。"));
     }
     $("edit-export").disabled = busy || editor.completed || !editor.preview;
-    $("edit-export").textContent = editor.completed ? "已保存" : busy ? editor.saving ? "正在备份并保存…" : "正在验证并生成副本…" : editor.saveMode === "direct" ? "备份并直接保存" : "生成并另存 .sav";
+    $("edit-export").textContent = editor.completed ? "已保存" : busy ? editor.saving ? "正在保存…" : "正在验证并生成副本…" : editor.saveMode === "direct" ? "确认直接保存" : "生成并另存 .sav";
   }
 
   function saveDownload(url, filename) {
@@ -512,7 +512,6 @@
         editor.completed = true;
         output.replaceChildren(element("strong", "", "修改已保存，可启动游戏读取此存档。"));
         if (result.filePath) output.append(element("p", "", `保存位置：${result.filePath}`));
-        if (result.backupFile) output.append(element("p", "", `原存档备份：${result.backupFile}`));
         output.append(element("p", "", "如果游戏提示云存档冲突，请核对时间和进度，避免旧云存档覆盖本次修改。"));
         for (const warning of result.warnings || []) output.append(element("p", "save-result-warning", warning?.message || printable(warning)));
         output.hidden = false;
@@ -542,11 +541,10 @@
           showToast(`存档已保存。再次编辑前请重新读取：${error.message}`);
           return;
         }
-        showToast("存档已备份并保存，无需手动替换。");
+        showToast("存档已保存，无需手动替换。");
       } else {
         const link = saveDownload(result.downloadUrl, result.filename || editor.preview.filename);
         output.replaceChildren(element("strong", "", "修改副本已生成。请在保存窗口中选择新文件位置。"), link);
-        if (result.backupFile) output.append(element("p", "", `源存档备份：${result.backupFile}`));
         output.append(element("p", "", "原存档未被覆盖。退出游戏后再手动应用副本；如果取消了保存，可点击上方链接再次另存。"));
         output.hidden = false;
         link.click();
@@ -819,8 +817,55 @@
     dl.append(group);
   }
 
+  const guides = new Map(Object.entries({
+    all: [196, "游戏总览"], potion: [202, "消耗品图鉴"], food: [203, "料理图鉴"],
+    ingredients: [204, "食材图鉴"], materials: [205, "素材图鉴"], key: [206, "贵重物品图鉴"],
+    book: [207, "书籍图鉴"], weapon: [208, "武器图鉴"], bullet: [209, "子弹图鉴"],
+    head_armor: [210, "头部图鉴"], body_armor: [211, "身体图鉴"], accessory: [212, "饰品图鉴"],
+    scarves: [213, "围巾图鉴"], conjure_shards: [214, "触发碎片"], manipulative_shards: [215, "效果碎片"],
+    directional_shards: [216, "定向碎片"], passive_shards: [217, "附魔碎片"],
+    familiar_shards: [218, "使魔碎片"], skill_shards: [219, "技能碎片"],
+    seed: [240, "商店一览"], monsters: [220, "恶魔图鉴"], map: [221, "全地图"], areas: [198, "地点对照"]
+  }));
+  function guideLink(category) {
+    const [page, title] = guides.get(category) || guides.get("all");
+    const a = element("a", "guide-link", title + " ↗");
+    a.href = "https://gamegene.cn/wiki/" + page;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.title = "在浏览器打开 GameGene · " + title;
+    return a;
+  }
+
+  function renderGuides() {
+    const category = state.category;
+    $("guide-links").replaceChildren(guideLink(category), guideLink(category === "seed" ? "ingredients" : "monsters"), guideLink("map"), guideLink("areas"));
+    const check = $("shard-check");
+    const eligible = state.snapshot?.roleId === "miriam" && state.snapshot.diagnostics?.nativeFlagsVerified &&
+      (!state.snapshot.mode || state.snapshot.mode === "EPBGameModeType::Normal") && !state.stale;
+    const shards = eligible ? entries().filter(i => i.countsTowardNativeCompletion && i.category.endsWith("_shards")) : [];
+    check.hidden = !shards.length || category !== "all" && !category.endsWith("_shards");
+    const list = $("shard-list");
+    list.replaceChildren();
+    if (check.hidden) return;
+    const held = shards.filter(i => i.quantity > 0);
+    const gaps = held.filter(i => !i.historyTotal);
+    $("shard-summary").textContent = "Shardmaster · 全部计数候选   持有 " + held.length + "/" + shards.length + "   ·   已持有但无累计记录 " + gaps.length;
+    $("shard-advice").textContent = "对照当前背包与存档累计记录，独立于列表筛选。累计记录不能证明 Steam 成就状态。可在 Steam 联机时尝试游戏内掉落或合成，完成吸收后存档，再回来核对。";
+    for (const item of [...shards.filter(i => !i.quantity), ...gaps]) {
+      const li = element("li", "", (item.quantity ? "缺累计记录" : "当前未持有") + " · " + item.name + " (" + item.id + ") ");
+      li.append(guideLink(item.category));
+      list.append(li);
+    }
+  }
+
   function makeDetails(item) {
     const dl = element("dl", "entry-detail");
+    const group = element("div", "detail-group full-width");
+    const link = element("dd");
+    link.append(guideLink(item.category), guideLink("map"));
+    group.append(element("dt", "", "GameGene · 获取途径"), link);
+    dl.append(group);
     addDetail(dl, "物品 ID", item.id);
     addDetail(dl, "英文名称", item.nameEn);
     addDetail(dl, "收藏范围", item.collectionScope === "dlc" ? "已核实为 DLC 条目" : item.collectionScope === "base" ? "本体物品表条目" : "原生收集率归属尚未核实");
@@ -910,6 +955,7 @@
 
   function renderCollections() {
     renderSummaries();
+    renderGuides();
     const base = matchingEntries();
     const counts = { missing: 0, obtained: 0, unknown: 0, all: base.length };
     for (const item of base) counts[normalizedStatus(item)] += 1;
@@ -1154,6 +1200,9 @@
   $("back-to-collection").addEventListener("click", () => setPage("collection"));
   document.addEventListener("visibilitychange", () => { if (!document.hidden) requestStatus(state.selectedSlot, { quiet: true }); });
   setInterval(() => { if (!document.hidden && !state.connected && !state.loading) requestStatus(state.selectedSlot, { quiet: true }); }, 15000);
+  const mapLinks = element("p");
+  mapLinks.append(guideLink("map"), guideLink("areas"));
+  $("back-to-collection").before(mapLinks);
   render();
   loadFeatures();
   requestStatus().finally(connectEvents);

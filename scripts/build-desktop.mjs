@@ -67,6 +67,7 @@ export async function buildDesktop() {
   const entries = [[EXE_NAME, exe], ['README.md', await fs.readFile(path.join(ROOT, 'README.md'))], ['licenses/Electron-LICENSE.txt', electronLicense], ['licenses/LICENSES.chromium.html', chromiumLicense]];
   for (const name of await fs.readdir(path.join(ROOT, 'desktop/licenses'))) entries.push([`licenses/launcher/${name}`, await fs.readFile(path.join(ROOT, 'desktop/licenses', name))]);
   for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'docs/BUILDING.md', 'docs/ARCHITECTURE.md', 'data/SOURCES.md', ...(await applicationFiles()).filter(file => file.startsWith('data/upstream/'))]) entries.push([file, await fs.readFile(path.join(ROOT, file))]);
+  entries.push(['docs/MAINTENANCE.md', await fs.readFile(path.join(ROOT, 'docs/MAINTENANCE.md'))]);
   const zip = createZip(entries), dist = path.join(ROOT, 'dist');
   await fs.mkdir(dist, { recursive: true });
   await fs.copyFile(path.join(output, EXE_NAME), path.join(dist, EXE_NAME));

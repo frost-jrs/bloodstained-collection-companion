@@ -1,3 +1,9 @@
+import { isGuideUrl } from '../desktop/export-policy.mjs';
+test('external guides accept exact GameGene pages only', () => {
+  for (const id of [196, 198, 202, 208, 219, 220, 221, 240]) assert.ok(isGuideUrl('https://gamegene.cn/wiki/' + id));
+  for (const url of ['https://gamegene.cn.evil.test/wiki/208', 'file:///wiki/208', 'https://gamegene.cn/wiki/208?to=elsewhere', 'https://gamegene.cn/wiki/999']) assert.equal(isGuideUrl(url), false);
+});
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
