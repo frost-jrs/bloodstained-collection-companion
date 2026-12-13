@@ -41,6 +41,6 @@
 
 ## 开发与致谢
 
-[项目框架与修改指南](docs/MAINTENANCE.md) · [接口说明](docs/ARCHITECTURE.md) · [构建方法](docs/BUILDING.md)
+[跨电脑维护指南（SKILL.md）](.agents/skills/maintain-bloodstained-companion/SKILL.md) · [项目框架与修改指南](docs/MAINTENANCE.md) · [接口说明](docs/ARCHITECTURE.md) · [构建方法](docs/BUILDING.md)
 
 存档解析和编辑参考了 [BloodSaved](https://github.com/jeromydean/bloodsaved) 的库存与碎片序列化实现。物品目录和 DLC 分类参考了 [True Randomization](https://github.com/Lakifume/True-Randomization)。详见[数据来源](data/SOURCES.md)和[第三方许可](THIRD_PARTY_NOTICES.md)。本项目采用 [MIT 许可](LICENSE)。
