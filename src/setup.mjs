@@ -54,7 +54,7 @@ export async function diagnose(config, { root = ROOT, discover = discoverGameDir
     installation = config.gameDirectory ? await resolveGameInstallation(config) : await discover();
   } catch (error) { installationError = error.message; }
   let saveFiles = [], saveError = null;
-  try { saveFiles = (await fs.readdir(config.saveDirectory)).filter(name => /^Story_Slot\d+\.sav$/.test(name)); } catch (error) { saveError = error.code === 'ENOENT' ? '尚未找到存档目录，请先在游戏中保存，或使用 --save-dir 指定目录。' : error.message; }
+  try { saveFiles = (await fs.readdir(config.saveDirectory)).filter(name => /^(?:Story|Classic2)_Slot\d+\.sav$/.test(name)); } catch (error) { saveError = error.code === 'ENOENT' ? '尚未找到存档目录，请先在游戏中保存，或使用 --save-dir 指定目录。' : error.message; }
   const catalog = await readLocalCatalog(root);
   let cacheMatchesGame = false;
   const detected = installation?.gameDirectory;

@@ -15,6 +15,7 @@ export function characterRole(playerType) {
 }
 
 export function saveCharacterRole(save) {
+  if (save?.kind === 'classic2') return { roleId: 'dominique', roleLabel: '多米尼克', playerType: null, collectionSupported: false };
   // InventoryData's byte before the skill list is an opaque separator, not a
   // character enum. BloodSaved preserves it as _magicByte1; real Miriam saves
   // use multiple values (including 1 and 9) after normal game saves.

@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readBloodstainedSave } from './bloodstained-save.mjs';
-export const SLOT_PATTERN = /^Story_Slot\d{1,3}$/;
+export const SLOT_PATTERN = /^(?:Story|Classic2)_Slot\d{1,3}$/;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 /** Provider interface: listSlots(), readSlot(slotId). Future providers can use IPC from an in-game bridge. */
 export class FileSaveProvider {
@@ -13,7 +13,7 @@ export class FileSaveProvider {
     this.selectedFiles.set(id, path.resolve(file));
   }
   fileFor(id) {
-    if (!SLOT_PATTERN.test(id)) throw new Error('Only Story_Slot<number> main-story saves are supported');
+    if (!SLOT_PATTERN.test(id)) throw new Error('Only Story_Slot or Classic2_Slot saves are supported');
     return this.selectedFiles.get(id) || path.join(this.directory, `${id}.sav`);
   }
   async listSlots() {
@@ -25,7 +25,7 @@ export class FileSaveProvider {
       if (!names.includes(id + '.sav')) names.push(id + '.sav');
     }
     const slots = [];
-    for (const fileName of names.filter(n => /^Story_Slot\d{1,3}\.sav$/.test(n))) {
+    for (const fileName of names.filter(n => /^(?:Story|Classic2)_Slot\d{1,3}\.sav$/.test(n))) {
       const id = fileName.slice(0, -4);
       const filePath = this.fileFor(id);
       const stat = await fs.stat(filePath).catch(error => {
@@ -34,7 +34,7 @@ export class FileSaveProvider {
       });
       if (!stat) continue;
       if (!stat.isFile()) continue;
-      slots.push({ id, name: `主线存档 ${Number(id.slice(10)) + 1}`, fileName, filePath, modifiedAt: stat.mtime.toISOString(), size: stat.size });
+      slots.push({ id, name: `${id.startsWith('Classic2_') ? '经典模式 2' : '主线'}存档 ${Number(id.split('_Slot')[1]) + 1}`, fileName, filePath, modifiedAt: stat.mtime.toISOString(), size: stat.size });
     }
     return slots.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   }

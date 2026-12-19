@@ -154,7 +154,9 @@ function countMap(entries) {
  * Historical collection and current possession are deliberately separate.
  */
 export function readBloodstainedSave(input) {
-  const { header, properties: p } = parseGvas(input);
+  const parsed = parseGvas(input);
+  const { header, properties: p } = parsed;
+  if (header.className === CLASSIC2_CLASS) return readClassic2Save(parsed);
   if (header.className !== '/Script/ProjectBlood.PBSaveGameData' || !p.Info || !Buffer.isBuffer(p.InventoryData)) {
     throw new SaveFormatError('Only Bloodstained Story_Slot saves are supported; System/Classic saves are not collection saves');
   }
@@ -205,3 +207,4 @@ export function readBloodstainedSave(input) {
     },
   };
 }
+import { CLASSIC2_CLASS, readClassic2Save } from './classic2-save.mjs';

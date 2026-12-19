@@ -61,6 +61,7 @@ function shardRule(item) {
 
 /** JSON-safe availability. Historical collection evidence is not a quantity. */
 export function getEditCapabilities(save, catalog) {
+  if (save.kind === 'classic2') return classic2Capabilities(save);
   indexCatalog(catalog);
   const reason = saveSupport(save), inventory = new Map(), possession = new Map(), duplicate = new Set();
   for (const item of save.inventory ?? []) {
@@ -288,7 +289,9 @@ function trailerInfo(input, document) {
 /** Pure in-memory writer. It never opens or overwrites any file. */
 export function buildEditedSave(input, requests, { catalog } = {}) {
   if (!Array.isArray(requests) || requests.length > 1000) fail('修改列表无效或过长');
-  const parsed = parseGvas(input), save = readBloodstainedSave(input), capabilities = getEditCapabilities(save, catalog);
+  const parsed = parseGvas(input);
+  if (parsed.header.className === CLASSIC2_CLASS) return editClassic2Save(input, requests, parsed);
+  const save = readBloodstainedSave(input), capabilities = getEditCapabilities(save, catalog);
   if (!capabilities.supported) fail(capabilities.reason);
   const trailer = trailerInfo(input, parsed.document), lookup = indexCatalog(catalog), seen = new Set(), changes = [];
   const caps = new Map(capabilities.entries.map(entry => [key(entry.id), entry]));
@@ -341,3 +344,4 @@ export function buildEditedSave(input, requests, { catalog } = {}) {
     ...(changes.some(c => c.category === 'skill_shards' || STORY_SHARDS.has(key(c.id))) ? ['能力解锁不修改剧情、Boss 或地图标记，可能提前改变探索流程；已解锁能力不重复添加。'] : []),
   ] };
 }
+import { CLASSIC2_CLASS, classic2Capabilities, editClassic2Save } from './classic2-save.mjs';

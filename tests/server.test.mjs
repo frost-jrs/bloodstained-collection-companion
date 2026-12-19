@@ -5,7 +5,8 @@ import { createServer, snapshotCsv } from '../src/server.mjs';
 import { FileSaveProvider } from '../src/file-provider.mjs';
 test('slot paths cannot escape the save directory',()=>{
   const provider = new FileSaveProvider('C:/saves');
-  for (const value of ['../System_Slot','..\\Story_Slot0','Story_Slot0.sav','Classic2_Slot0','Story_Slot0/extra',null]) assert.throws(()=>provider.fileFor(value));
+  for (const value of ['../System_Slot','..\\Story_Slot0','Story_Slot0.sav','Classic_Slot0','Classic2_Slot0/extra','Story_Slot0/extra',null]) assert.throws(()=>provider.fileFor(value));
+  assert.ok(provider.fileFor('Classic2_Slot0').endsWith('Classic2_Slot0.sav'));
 });
 test('CSV protects spreadsheet formulas and properly quotes Unicode text',()=>{
   const csv=snapshotCsv({entries:[{id:'=cmd()',name:'中文,"名称"'}]});

@@ -53,7 +53,7 @@ export class CollectionTracker extends EventEmitter {
         }));
       }
       next.slots = slots;
-      if (!slots.length) throw new Error('未找到主线存档。请点击“打开存档文件”选择 .sav，或在游戏中保存后选择“本机游戏存档”。');
+      if (!slots.length) throw new Error('未找到主线或经典模式 2 存档。请点击“打开存档文件”选择 .sav，或在游戏中保存后选择“本机游戏存档”。');
       let selectedSlot = context.selectedSlot;
       if (!slots.some(s => s.id === selectedSlot)) selectedSlot = [...slots].sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt))[0].id;
       next.selectedSlot = selectedSlot;
@@ -77,7 +77,7 @@ export class CollectionTracker extends EventEmitter {
     return this.state;
   }
   async select(slotId) {
-    if (!SLOT_PATTERN.test(slotId) || !this.state.slots.some(s => s.id === slotId)) throw new Error('无效或不存在的主线存档');
+    if (!SLOT_PATTERN.test(slotId) || !this.state.slots.some(s => s.id === slotId)) throw new Error('无效或不存在的存档');
     if (this.state.selectedSlot !== slotId) {
       this.revision++; this.state.selectedSlot = slotId; this.state.snapshot = null; this.fingerprint = '';
     }
@@ -85,7 +85,7 @@ export class CollectionTracker extends EventEmitter {
   }
   async setSource(source, slotId) {
     if (!Object.hasOwn(this.providers, source)) throw new Error('无效的存档来源。');
-    if (slotId !== undefined && !SLOT_PATTERN.test(slotId)) throw new Error('无效的主线槽位。');
+    if (slotId !== undefined && !SLOT_PATTERN.test(slotId)) throw new Error('无效的存档槽位。');
     if (source !== this.state.source) {
       this.revision++; this.provider = this.providers[source]; this.state.source = source;
       this.state.saveDirectory = source === 'imported' ? this.importDirectory : this.config.saveDirectory;

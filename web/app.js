@@ -67,6 +67,7 @@
   }
 
   function entries() { return Array.isArray(state.snapshot?.entries) ? state.snapshot.entries : []; }
+  function classic2View() { return state.snapshot?.kind === "classic2"; }
   function recordView() { return state.snapshot?.collectionSupported === false; }
   function roleDisplay(value) {
     return ({ miriam: "米利亚姆（Miriam）", zangetsu: "斩月（Zangetsu）" })[value?.roleId] || value?.roleLabel || "角色未识别";
@@ -203,7 +204,7 @@
   }
 
   async function startEditing() {
-    if (!state.snapshot || recordView() || state.stale || state.loading || state.editor.busy || state.editor.exporting) return;
+    if (!state.snapshot || (recordView() && !classic2View()) || state.stale || state.loading || state.editor.busy || state.editor.exporting) return;
     resetEditor();
     const editor = state.editor;
     editor.enabled = true;
@@ -244,9 +245,9 @@
     const blocked = editor.busy || editor.exporting || state.loading;
     const toggle = $("edit-toggle");
     toggle.textContent = editor.busy ? "正在读取编辑规则…" : editor.enabled ? "退出编辑" : "开启编辑";
-    toggle.disabled = blocked || !state.snapshot || recordView() || state.stale && !editor.enabled;
-    toggle.title = recordView() ? "当前角色的物品可用性尚未核验，仅支持查看存档记录；数量编辑只对 Miriam 开放。" : "";
-    $("editor-role-note").hidden = !recordView();
+    toggle.disabled = blocked || !state.snapshot || (recordView() && !classic2View()) || state.stale && !editor.enabled;
+    toggle.title = recordView() && !classic2View() ? "当前角色的物品可用性尚未核验，仅支持查看存档记录；数量编辑只对 Miriam 开放。" : "";
+    $("editor-role-note").hidden = !recordView() || classic2View();
     $("editor-role-note").textContent = `当前游戏角色：${roleDisplay(state.snapshot)}。数量编辑仅对游戏角色为米利亚姆（Miriam）的存档开放，与存档昵称无关。`;
     toggle.setAttribute("aria-pressed", String(editor.enabled));
     $("editor-content").hidden = !editor.enabled;
@@ -703,9 +704,9 @@
     $("coverage-heading").textContent = records ? `${roleDisplay(snapshot)} · 存档记录视图` : "目录覆盖率 ≠ 游戏原生收集率";
     $("coverage-title").textContent = records ? "记录概览" : "目录覆盖";
     $("collection-title").textContent = records ? "存档物品记录 " : "收藏清单 ";
-    $("coverage-description").textContent = records ? "当前角色的完整目录与可使用物品尚未核验。这里只显示存档中实际存在的物品和碎片，不套用 Miriam 的缺失清单，也不计算完整收藏百分比。存档中存在不等于已验证该角色可以使用。" : nativeFlags ? "已从本机游戏物品表读取计数字段，默认按该字段筛选；百分比供核对，尚未逐项验证与游戏内统计一致。证据不足的记录标为“待确认”。" : "当前工具目录含派生技能、其他角色和 DLC，尚未核实原生统计范围。存档证据不足的记录标为“待确认”。";
-    $("catalog-badge").textContent = records ? "仅当前角色实际记录 · 非完整目录" : nativeFlags ? "中文目录 · 已读取游戏计数字段" : "已确认收集 / 当前工具目录";
-    $("scope-description").textContent = records ? "显示实际记录，包括 DLC；不据此推断角色适用性" : nativeFlags && state.range === "native" ? "只显示游戏表标记计入的候选项" : "全部目录可能包含派生技能及其他角色";
+    $("coverage-description").textContent = classic2View() ? "消耗品可设为 0–99，金币和遗骸可设为 0–999999。第 4 项消耗品名称待确认；Remnants 是否为所指恶魔心脏需对照游戏。游戏实际携带上限待验证。" : records ? "当前角色的完整目录与可使用物品尚未核验。这里只显示存档中实际存在的物品和碎片，不套用 Miriam 的缺失清单，也不计算完整收藏百分比。存档中存在不等于已验证该角色可以使用。" : nativeFlags ? "已从本机游戏物品表读取计数字段，默认按该字段筛选；百分比供核对，尚未逐项验证与游戏内统计一致。证据不足的记录标为“待确认”。" : "当前工具目录含派生技能、其他角色和 DLC，尚未核实原生统计范围。存档证据不足的记录标为“待确认”。";
+    $("catalog-badge").textContent = classic2View() ? "经典模式 2 · 消耗品与资源" : records ? "仅当前角色实际记录 · 非完整目录" : nativeFlags ? "中文目录 · 已读取游戏计数字段" : "已确认收集 / 当前工具目录";
+    $("scope-description").textContent = classic2View() ? "显示 7 项消耗品和金币、遗骸的当前数量" : records ? "显示实际记录，包括 DLC；不据此推断角色适用性" : nativeFlags && state.range === "native" ? "只显示游戏表标记计入的候选项" : "全部目录可能包含派生技能及其他角色";
     $("save-directory").textContent = state.status?.saveDirectory || "尚未取得存档目录";
     $("export-json").disabled = !snapshot || state.stale;
     $("export-csv").disabled = !snapshot || state.stale;
@@ -839,6 +840,7 @@
 
   function renderGuides() {
     const category = state.category;
+    $("guide-links").hidden = classic2View();
     $("guide-links").replaceChildren(guideLink(category), guideLink(category === "seed" ? "ingredients" : "monsters"), guideLink("map"), guideLink("areas"));
     const check = $("shard-check");
     const eligible = state.snapshot?.roleId === "miriam" && state.snapshot.diagnostics?.nativeFlagsVerified &&
@@ -987,7 +989,7 @@
       $("empty-description").textContent = recordView() ? "仅显示当前角色存档中实际存在的条目；没有记录不表示该角色缺失或能够使用对应物品。" : isComplete ? "这只反映当前工具目录及筛选范围，不代表游戏内原生收集率已满。" : "试试其他名称、物品 ID 或筛选条件；待确认记录可在对应标签中查看。";
       $("clear-filters").hidden = false;
     }
-    $("list-description").textContent = recordView() ? "当前角色的实际存档记录；可使用物品与完整目录尚未核验。" : state.filter === "unknown" ? "这些条目的存档信息尚不足以判定是否收集。" : state.stale ? "正在显示保留的存档快照，请留意上方读取提示。" : "从缺失的内容开始，补全你的收藏。";
+    $("list-description").textContent = classic2View() ? "消耗品、金币和遗骸的当前数量；编辑不会改动累计获得记录。" : recordView() ? "当前角色的实际存档记录；可使用物品与完整目录尚未核验。" : state.filter === "unknown" ? "这些条目的存档信息尚不足以判定是否收集。" : state.stale ? "正在显示保留的存档快照，请留意上方读取提示。" : "从缺失的内容开始，补全你的收藏。";
     renderRows(filtered);
   }
 

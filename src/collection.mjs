@@ -10,6 +10,7 @@ const EVIDENCE_LABELS = {
 // normalize only lookup keys, never remove accents or use fuzzy name matching.
 export const itemKey = value => String(value).normalize('NFC').toLowerCase();
 export function buildSnapshot(save, catalog) {
+  if (save.kind === 'classic2') return classic2Snapshot(save);
   const inventory = new Map(save.inventory.map(i => [itemKey(i.id), i]));
   for (const shard of save.shards) inventory.set(itemKey(shard.id), shard);
   const warnings = [], totalItem = new Map(Object.entries(save.records.totalItem).map(([k,v]) => [itemKey(k),v]));
@@ -72,3 +73,4 @@ export function buildSnapshot(save, catalog) {
       metric: !isMiriam ? 'save_records' : nativeFlagsVerified ? 'native_flag_candidates' : 'catalogue_coverage', nativeCounts: catalog.nativeCounts || null },
   };
 }
+import { classic2Snapshot } from './classic2-save.mjs';

@@ -1,6 +1,8 @@
 # 收藏助手 · 项目框架与修改指南
 
-适用版本 v0.5.2。建议先通过源码网页调试展示逻辑，再用桌面开发模式验证原生文件框和外部链接。以下路径均相对仓库根目录。
+适用版本 v0.6.1。建议先通过源码网页调试展示逻辑，再用桌面开发模式验证原生文件框和外部链接。以下路径均相对仓库根目录。
+
+经典模式 2 使用独立的 `Classic2_Slot<number>` 槽位和 `PBC2SaveGameData` 类。`src/classic2-save.mjs` 负责读取、快照、编辑权限及定长写入，入口由通用适配器、收藏快照和编辑器按存档类分派。开放 Info.ConsumableCounts 的 7 个整数（0–99）以及 Coins、Remnants（0–999999），不依赖主线目录。消耗品名称已确认六项，第 4 项待确认。Remnants 的中文对应和游戏携带上限待实机核验。资源属性缺失时按零读取，写入非零值会在 Info 结束标记前补入 IntProperty 并更新 Info 长度。TotalCoins、TotalRemnants 始终保留。专用回归测试位于 `tests/classic2.test.mjs`，合成样本在 `tests/helpers/classic2-fixture.mjs`。
 
 ## 从功能定位源码
 

@@ -5,7 +5,9 @@ description: 维护 frost-jrs/bloodstained-collection-companion 赤痕收藏助�
 
 # 赤痕收藏助手维护手册
 
-在含有 `package.json`、`src/bloodstained-save.mjs` 和 `desktop/main.mjs` 的仓库根目录工作。下文路径均相对该目录。先核对当前分支和本地改动。本文以 v0.5.2 为基线，后续版本以当前源码、锁文件和测试为准。
+在含有 `package.json`、`src/bloodstained-save.mjs` 和 `desktop/main.mjs` 的仓库根目录工作。下文路径均相对该目录。先核对当前分支和本地改动。本文以 v0.6.1 为基线，后续版本以当前源码、锁文件和测试为准。
+
+经典模式 2 的 `Classic2_Slot<number>` 使用独立适配器 `src/classic2-save.mjs`，按存档类 `PBC2SaveGameData` 分派。开放 Info.ConsumableCounts 中 7 项整数的 0–99 编辑，及 Coins、Remnants 当前数量的 0–999999 编辑，不套用主线角色限制和物品目录。消耗品第 4 项名称、Remnants 是否为玩家所指恶魔心脏及游戏携带上限尚待实机验证。资源属性缺失按零读取，写入时补入标签并更新 Info 长度。保留 TotalCoins、TotalRemnants 累计记录。修改相关逻辑时运行 `node --test tests/classic2.test.mjs`，保留其他属性、文件尾部和编码，重新计算原文件形式的 MD5。
 
 ## 换电脑后先跑通一条读取链路
 
@@ -56,7 +58,7 @@ node src/cli.mjs serve --save-dir build/demo --open true
 
 - 用来源与 slotId 定位文件，逐槽读 `Info.Level`。用两个同昵称、不同等级的槽位做回归，切换后核对路径、等级和编辑权限。
 - `CharacterName` 是玩家昵称。角色取自 `Info.PlayerType`。适配器在字段缺失时默认 Miriam，显式未知枚举仍应保持未知。库存技能列表前的分隔字节可能为 1 或 9，写回时原样保存。
-- 编辑限普通主线米利亚姆。测试昵称为 Miriam 的斩月档仍被服务端拒绝，不能只禁用界面按钮。
+- 主线物品编辑限普通主线米利亚姆，经典模式 2 按独立格式开放消耗品。测试昵称为 Miriam 的斩月档仍被服务端拒绝，不能只禁用界面按钮。
 
 ### 收集率和碎片
 

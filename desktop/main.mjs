@@ -49,9 +49,9 @@ async function saveReport(item, origin, config) {
   const request = exportRequest(item.getURL(), origin);
   if (!request || !window || window.isDestroyed()) return;
   const isSave = request.format === 'sav';
-  const downloadedSlot = /^Story_Slot\d{1,3}\.sav$/.test(item.getFilename()) ? item.getFilename().slice(0, -4) : null;
+  const downloadedSlot = /^(?:Story|Classic2)_Slot\d{1,3}\.sav$/.test(item.getFilename()) ? item.getFilename().slice(0, -4) : null;
   const slot = downloadedSlot || new URL(request.url).searchParams.get('slot') || tracker.state.selectedSlot || 'Story_Slot0';
-  const safeSlot = /^Story_Slot\d{1,3}$/.test(slot) ? slot : 'collection';
+  const safeSlot = /^(?:Story|Classic2)_Slot\d{1,3}$/.test(slot) ? slot : 'collection';
   const chosen = await dialog.showSaveDialog(window, {
     title: isSave ? '另存修改后的存档副本' : '导出收藏报告', defaultPath: path.join(app.getPath('documents'), `${safeSlot}-${isSave ? 'edited' : 'collection'}.${request.format}`),
     filters: [{ name: isSave ? 'Bloodstained 存档副本' : request.format === 'csv' ? 'CSV 表格' : 'JSON 报告', extensions: [request.format] }],
@@ -108,13 +108,13 @@ async function start() {
       const selected = await dialog.showOpenDialog(window, {
         title: '打开存档文件',
         defaultPath: config.saveDirectory,
-        filters: [{ name: 'Bloodstained 主线存档', extensions: ['sav'] }],
+        filters: [{ name: 'Bloodstained 主线 / 经典模式 2 存档', extensions: ['sav'] }],
         properties: ['openFile', 'dontAddToRecent'],
       });
       if (selected.canceled || !selected.filePaths.length || stopping) return null;
       const filePath = path.resolve(selected.filePaths[0]);
       const stat = await fsp.lstat(filePath);
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 32 * 1024 * 1024) throw new Error('请选择小于 32 MB 的普通主线 .sav 文件。');
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 32 * 1024 * 1024) throw new Error('请选择小于 32 MB 的普通 .sav 文件。');
       return { filePath, bytes: await fsp.readFile(filePath) };
     } finally { choosingSave = false; }
   } });
