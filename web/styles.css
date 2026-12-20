@@ -1952,3 +1952,4 @@ h1 {
     font-size:9px
   }
 }
+.destination-select { width: 100%; min-width: 16rem; max-width: 32rem; padding: .5rem; background: var(--surface, #24222d); color: inherit; border: 1px solid #675c78; border-radius: .4rem; }

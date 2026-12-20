@@ -243,6 +243,11 @@
   function renderEditor() {
     const editor = state.editor;
     const blocked = editor.busy || editor.exporting || state.loading;
+    for (const [id, category] of [["edit-unlock-pages", "classic2_pages"], ["edit-unlock-shards", state.category]]) {
+      const button = $(id);
+      button.hidden = !classic2View() || !editor.enabled || id === "edit-unlock-shards" && !["classic2_attack", "classic2_passive", "classic2_ability"].includes(category);
+      button.disabled = blocked || editor.saving || state.stale || Boolean(editor.conflict) || !editor.options?.supported || !Array.from(editor.entries.values()).some(e => e.editable && e.editKind === "unlock" && !e.currentUnlocked && !editor.drafts.has(e.id) && entries().some(i => i.id === e.id && i.category === category));
+    }
     const toggle = $("edit-toggle");
     toggle.textContent = editor.busy ? "正在读取编辑规则…" : editor.enabled ? "退出编辑" : "开启编辑";
     toggle.disabled = blocked || !state.snapshot || (recordView() && !classic2View()) || state.stale && !editor.enabled;
@@ -283,7 +288,7 @@
       const option = editor.entries.get(id);
       const li = element("li");
       const target = editor.invalid.has(id) ? "输入需修正" : option?.editKind === "unlock" ? "解锁" : editor.drafts.get(id);
-      li.append(element("span", "", `${itemName(id)} · ${id}：${option?.editKind === "unlock" ? "未解锁" : printable(option?.currentQuantity)} → ${target}`));
+      li.append(element("span", "", `${itemName(id)} · ${id}：${option?.editKind === "unlock" ? "未解锁" : printable(option?.editKind === "destination" ? option.currentValue : option?.currentQuantity)} → ${target}`));
       const undo = element("button", "draft-undo", "撤销");
       undo.type = "button";
       undo.disabled = blocked;
@@ -303,6 +308,30 @@
       const label = element("span", "edit-unavailable", reason);
       label.title = reason;
       cell.append(label);
+      return cell;
+    }
+    if (option.editKind === "destination") {
+      const select = element("select", "destination-select");
+      select.setAttribute("aria-label", "读档场景（实验，仅已访问区域）");
+      for (const choice of option.choices || []) {
+        const entry = element("option", "", choice.label);
+        entry.value = choice.value;
+        select.append(entry);
+      }
+      select.value = editor.drafts.get(item.id) || option.currentValue;
+      select.disabled = Boolean(editor.conflict || editor.busy || editor.exporting);
+      select.addEventListener("change", () => {
+        if (select.value === option.currentValue) editor.drafts.delete(item.id);
+        else editor.drafts.set(item.id, select.value);
+        editor.preview = null;
+        editor.error = "";
+        renderEditor();
+      });
+      const undo = element("button", "draft-undo", "撤销");
+      undo.type = "button";
+      undo.disabled = select.disabled || !editor.drafts.has(item.id);
+      undo.addEventListener("click", () => clearDraft(item.id));
+      cell.append(select, undo, element("span", "quantity-editor-hint", "仅切换读档场景，出生点和门锁未验证。"), element("code", "item-id", option.currentValue));
       return cell;
     }
     if (option.editKind === "unlock") {
@@ -401,7 +430,7 @@
     editor.preview = null;
     const session = editor.session;
     const options = editor.options;
-    const changes = [...editor.drafts].map(([id, quantity]) => editor.entries.get(id)?.editKind === "unlock" ? { id, unlock: true } : { id, quantity });
+    const changes = [...editor.drafts].map(([id, quantity]) => editor.entries.get(id)?.editKind === "unlock" ? { id, unlock: true } : editor.entries.get(id)?.editKind === "destination" ? { id, destination: quantity } : { id, quantity });
     setLoading(false);
     renderCollections();
     try {
@@ -425,7 +454,7 @@
       const name = element("td");
       name.append(element("strong", "", itemName(change.id)), element("code", "item-id", change.id));
       const unlocking = change.editKind === "unlock" || change.action === "unlock";
-      row.append(name, element("td", "", unlocking ? change.before ? "已解锁" : "未解锁" : printable(change.before)), element("td", "preview-after", unlocking ? "已解锁" : printable(change.after)), element("td", "", unlocking ? "解锁能力" : /add|insert|create|新增/i.test(change.action) ? "新增条目" : "设置数量"));
+      row.append(name, element("td", "", unlocking ? change.before ? "已解锁" : "未解锁" : printable(change.before)), element("td", "preview-after", unlocking ? "已解锁" : printable(change.after)), element("td", "", change.editKind === "destination" ? "切换读档场景" : unlocking ? "解锁能力" : /add|insert|create|新增/i.test(change.action) ? "新增条目" : "设置数量"));
       rows.append(row);
     }
     const warnings = $("edit-preview-warnings");
@@ -704,9 +733,9 @@
     $("coverage-heading").textContent = records ? `${roleDisplay(snapshot)} · 存档记录视图` : "目录覆盖率 ≠ 游戏原生收集率";
     $("coverage-title").textContent = records ? "记录概览" : "目录覆盖";
     $("collection-title").textContent = records ? "存档物品记录 " : "收藏清单 ";
-    $("coverage-description").textContent = classic2View() ? "消耗品可设为 0–99，金币和遗骸可设为 0–999999。第 4 项消耗品名称待确认；Remnants 是否为所指恶魔心脏需对照游戏。游戏实际携带上限待验证。" : records ? "当前角色的完整目录与可使用物品尚未核验。这里只显示存档中实际存在的物品和碎片，不套用 Miriam 的缺失清单，也不计算完整收藏百分比。存档中存在不等于已验证该角色可以使用。" : nativeFlags ? "已从本机游戏物品表读取计数字段，默认按该字段筛选；百分比供核对，尚未逐项验证与游戏内统计一致。证据不足的记录标为“待确认”。" : "当前工具目录含派生技能、其他角色和 DLC，尚未核实原生统计范围。存档证据不足的记录标为“待确认”。";
-    $("catalog-badge").textContent = classic2View() ? "经典模式 2 · 消耗品与资源" : records ? "仅当前角色实际记录 · 非完整目录" : nativeFlags ? "中文目录 · 已读取游戏计数字段" : "已确认收集 / 当前工具目录";
-    $("scope-description").textContent = classic2View() ? "显示 7 项消耗品和金币、遗骸的当前数量" : records ? "显示实际记录，包括 DLC；不据此推断角色适用性" : nativeFlags && state.range === "native" ? "只显示游戏表标记计入的候选项" : "全部目录可能包含派生技能及其他角色";
+    $("coverage-description").textContent = classic2View() ? "消耗品可设为 0–99，金币和遗骸可设为 0–999999。书页与攻击、被动、能力碎片支持单项解锁，开启编辑后可批量解锁书页或当前碎片分类。第 4 项消耗品名称待确认；Remnants 是否为所指恶魔心脏需对照游戏。游戏实际携带上限待验证。" : records ? "当前角色的完整目录与可使用物品尚未核验。这里只显示存档中实际存在的物品和碎片，不套用 Miriam 的缺失清单，也不计算完整收藏百分比。存档中存在不等于已验证该角色可以使用。" : nativeFlags ? "已从本机游戏物品表读取计数字段，默认按该字段筛选；百分比供核对，尚未逐项验证与游戏内统计一致。证据不足的记录标为“待确认”。" : "当前工具目录含派生技能、其他角色和 DLC，尚未核实原生统计范围。存档证据不足的记录标为“待确认”。";
+    $("catalog-badge").textContent = classic2View() ? "经典模式 2 · 物品、书页与碎片" : records ? "仅当前角色实际记录 · 非完整目录" : nativeFlags ? "中文目录 · 已读取游戏计数字段" : "已确认收集 / 当前工具目录";
+    $("scope-description").textContent = classic2View() ? "显示消耗品、资源、16 个书页及三类碎片持有状态" : records ? "显示实际记录，包括 DLC；不据此推断角色适用性" : nativeFlags && state.range === "native" ? "只显示游戏表标记计入的候选项" : "全部目录可能包含派生技能及其他角色";
     $("save-directory").textContent = state.status?.saveDirectory || "尚未取得存档目录";
     $("export-json").disabled = !snapshot || state.stale;
     $("export-csv").disabled = !snapshot || state.stale;
@@ -740,6 +769,7 @@
     state.expanded.clear();
     if (state.page !== "collection") setPage("collection");
     renderCollections();
+    renderEditor();
   }
 
   function renderSummaries() {
@@ -989,7 +1019,7 @@
       $("empty-description").textContent = recordView() ? "仅显示当前角色存档中实际存在的条目；没有记录不表示该角色缺失或能够使用对应物品。" : isComplete ? "这只反映当前工具目录及筛选范围，不代表游戏内原生收集率已满。" : "试试其他名称、物品 ID 或筛选条件；待确认记录可在对应标签中查看。";
       $("clear-filters").hidden = false;
     }
-    $("list-description").textContent = classic2View() ? "消耗品、金币和遗骸的当前数量；编辑不会改动累计获得记录。" : recordView() ? "当前角色的实际存档记录；可使用物品与完整目录尚未核验。" : state.filter === "unknown" ? "这些条目的存档信息尚不足以判定是否收集。" : state.stale ? "正在显示保留的存档快照，请留意上方读取提示。" : "从缺失的内容开始，补全你的收藏。";
+    $("list-description").textContent = classic2View() ? "物品数量、书页与碎片持有状态；开启编辑后可解锁，保存前请核对预览。" : recordView() ? "当前角色的实际存档记录；可使用物品与完整目录尚未核验。" : state.filter === "unknown" ? "这些条目的存档信息尚不足以判定是否收集。" : state.stale ? "正在显示保留的存档快照，请留意上方读取提示。" : "从缺失的内容开始，补全你的收藏。";
     renderRows(filtered);
   }
 
@@ -1177,6 +1207,17 @@
     if (!window.confirm("清空全部尚未保存的修改？")) return;
     state.editor.drafts.clear();
     state.editor.invalid.clear();
+    state.editor.preview = null;
+    state.editor.error = "";
+    render();
+  });
+  for (const id of ["edit-unlock-pages", "edit-unlock-shards"]) $(id).addEventListener("click", () => {
+    if ($(id).disabled || $(id).hidden) return;
+    const category = id === "edit-unlock-pages" ? "classic2_pages" : state.category;
+    for (const item of entries().filter(e => e.category === category)) {
+      const option = state.editor.entries.get(item.id);
+      if (option?.editable && option.editKind === "unlock" && !option.currentUnlocked) state.editor.drafts.set(item.id, true);
+    }
     state.editor.preview = null;
     state.editor.error = "";
     render();

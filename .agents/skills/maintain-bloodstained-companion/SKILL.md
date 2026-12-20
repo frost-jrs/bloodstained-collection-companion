@@ -5,9 +5,9 @@ description: 维护 frost-jrs/bloodstained-collection-companion 赤痕收藏助�
 
 # 赤痕收藏助手维护手册
 
-在含有 `package.json`、`src/bloodstained-save.mjs` 和 `desktop/main.mjs` 的仓库根目录工作。下文路径均相对该目录。先核对当前分支和本地改动。本文以 v0.6.1 为基线，后续版本以当前源码、锁文件和测试为准。
+在含有 `package.json`、`src/bloodstained-save.mjs` 和 `desktop/main.mjs` 的仓库根目录工作。下文路径均相对该目录。先核对当前分支和本地改动。本文以 v0.8.0 为基线，后续版本以当前源码、锁文件和测试为准。
 
-经典模式 2 的 `Classic2_Slot<number>` 使用独立适配器 `src/classic2-save.mjs`，按存档类 `PBC2SaveGameData` 分派。开放 Info.ConsumableCounts 中 7 项整数的 0–99 编辑，及 Coins、Remnants 当前数量的 0–999999 编辑，不套用主线角色限制和物品目录。消耗品第 4 项名称、Remnants 是否为玩家所指恶魔心脏及游戏携带上限尚待实机验证。资源属性缺失按零读取，写入时补入标签并更新 Info 长度。保留 TotalCoins、TotalRemnants 累计记录。修改相关逻辑时运行 `node --test tests/classic2.test.mjs`，保留其他属性、文件尾部和编码，重新计算原文件形式的 MD5。
+经典模式 2 的 `Classic2_Slot<number>` 使用独立适配器 `src/classic2-save.mjs`，按存档类 `PBC2SaveGameData` 分派。开放 Info.ConsumableCounts 中 7 项整数的 0–99 编辑，及 Coins、Remnants 当前数量的 0–999999 编辑，不套用主线角色限制和物品目录。消耗品第 4 项名称、Remnants 是否为玩家所指恶魔心脏及游戏携带上限尚待实机验证。资源属性缺失按零读取，写入时补入标签并更新 Info 长度。保留 TotalCoins、TotalRemnants 累计记录。v0.7.0 通过 {id, unlock:true} 单向解锁 HasLogaethPage（16）、OwnedAttackShards（9）、OwnedPassiveShards（3）、OwnedAbilityShards（7）的 BoolProperty 标记。保留装备与剧情字段。数组缺失不开放该分类，数组结构异常拒绝解析。编号对应原始数组位置，名称与实机效果待验证。v0.8.0 场景请求使用 {id:Classic2Destination,destination:场景路径}。候选来自当前存档的 StageName 与 MapHistoryTotal，只允许普通区域路径。替换变长 FString 时维护属性与 Info 长度，保留出生点、门锁和剧情标记。最终迷宫入口不代表 Boss 门前精确位置，功能保持实验标注。修改相关逻辑时运行 `node --test tests/classic2.test.mjs`，保留其他属性、文件尾部和编码，重新计算原文件形式的 MD5。
 
 ## 换电脑后先跑通一条读取链路
 

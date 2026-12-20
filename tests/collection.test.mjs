@@ -91,7 +91,7 @@ test('local extracted catalogue preserves native flags, localization, and all th
   for(const slot of await provider.listSlots()){
     const snapshot=buildSnapshot(await provider.readSlot(slot.id),c);
     if(snapshot.kind === 'classic2') {
-      assert.equal(snapshot.entries.length,9);
+      assert.equal(snapshot.entries.filter(e=>e.editKind!=='destination').length,44);
       assert.equal(snapshot.diagnostics.nativeFlagsVerified,false);
       continue;
     }

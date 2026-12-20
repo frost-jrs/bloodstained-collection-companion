@@ -19,7 +19,7 @@ test('Classic II reads seven consumables and edits only their bytes plus checksu
   for (const encoded of [true,false]) for (const checksum of [true,false]) {
     const input=classic2Fixture({encoded,checksum}), before=Buffer.from(input);
     const save=readBloodstainedSave(input), snapshot=buildSnapshot(save,{});
-    assert.equal(snapshot.kind,'classic2'); assert.equal(snapshot.entries.length,9);
+    assert.equal(snapshot.kind,'classic2'); assert.equal(snapshot.entries.length,44);
     assert.deepEqual(snapshot.entries.slice(0,7).map(e=>e.name),['药剂','乙醚','符咒','消耗品 4（名称待确认）','掠夺指环','荷鲁斯之眼','传送石']);
     assert.equal(snapshot.collectionSupported,false);
     assert.equal(getEditCapabilities(save).entries[0].maxQuantity,99);
@@ -56,13 +56,13 @@ test('Classic II integrates discovery, HTTP preview, export, direct save, confli
   const tracker=new CollectionTracker({saveDirectory:directory,importDirectory:path.join(directory,'imports'),slot:'Classic2_Slot0',pollIntervalMs:1500,useLocalCatalog:false});
   const state=await tracker.refresh(true);
   assert.equal(state.error,null);assert.equal(state.slots.length,2);assert.equal(state.slots.find(s=>s.id==='Classic2_Slot0').roleId,'dominique');
-  assert.equal(state.snapshot.entries.length,9);
+  assert.equal(state.snapshot.entries.length,44);
   const service=new SaveEditService(tracker,{gameProcesses:async()=>[]}), server=createServer(tracker,tracker.config,{editService:service});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>{service.close();server.closeAllConnections();server.close();});
   tracker.config.port=server.address().port;
   const url='http://127.0.0.1:'+server.address().port;
   const options=await (await fetch(url+'/api/edit/options')).json();assert.equal(options.supported,true);
-  const response=await fetch(url+'/api/edit/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:'game',slotId:'Classic2_Slot0',baseHash:options.baseHash,changes:[{id:'Classic2Consumable1',quantity:99},{id:'Classic2Coins',quantity:50000},{id:'Classic2Remnants',quantity:1000}]})});
+  const response=await fetch(url+'/api/edit/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:'game',slotId:'Classic2_Slot0',baseHash:options.baseHash,changes:[{id:'Classic2Consumable1',quantity:99},{id:'Classic2Coins',quantity:50000},{id:'Classic2Remnants',quantity:1000},{id:'Classic2Page1',unlock:true},{id:'Classic2Attack1',unlock:true}]})});
   assert.equal(response.status,200);const preview=await response.json();
   await service.export(preview.token);
   assert.equal(readBloodstainedSave(service.download(preview.token).buffer).consumableCounts[0],99);
@@ -71,6 +71,7 @@ test('Classic II integrates discovery, HTTP preview, export, direct save, confli
   const saved=readBloodstainedSave(await fs.readFile(file));
   assert.equal(saved.info.raw.Coins,50000);assert.equal(saved.info.raw.Remnants,1000);
   assert.equal(saved.info.raw.TotalCoins,110);assert.equal(saved.info.raw.TotalRemnants,121);
+  assert.equal(saved.info.raw.HasLogaethPage[0],true);assert.equal(saved.info.raw.OwnedAttackShards[0],true);
   assert.deepEqual((await fs.readdir(directory)).sort(),['Classic2_Slot0.sav','Story_Slot0.sav']);
   const next=await service.options();
   const stale=await service.preview({source:'game',slotId:'Classic2_Slot0',baseHash:next.baseHash,changes:[{id:'Classic2Consumable2',quantity:99}]});
@@ -97,5 +98,51 @@ test('Classic II resources update current balances while retaining lifetime reco
   }
   for(const id of ['Classic2Coins','Classic2Remnants']) for(const quantity of [-1,1000000,0.5,'9']) {
     assert.throws(()=>buildEditedSave(classic2Fixture(),[{id,quantity}]),/0–999999/);
+  }
+});
+
+test('Classic II pages and all shard groups unlock independently without changing equipment or progress', () => {
+  for (const encoded of [true,false]) for (const checksum of [true,false]) {
+    const input=classic2Fixture({encoded,checksum}),before=Buffer.from(input),save=readBloodstainedSave(input);
+    const caps=getEditCapabilities(save),targets=caps.entries.filter(e=>e.editKind==='unlock');
+    assert.equal(targets.length,35);assert.equal(targets.filter(e=>e.currentUnlocked).length,2);
+    const result=buildEditedSave(input,[...targets.map(e=>({id:e.id,unlock:true})),{id:'Classic2Coins',quantity:1000},{id:'Classic2Consumable1',quantity:99}]);
+    const expected=JSON.parse(JSON.stringify(parseGvas(input).properties));
+    for(const [field,n] of [['HasLogaethPage',16],['OwnedAttackShards',9],['OwnedPassiveShards',3],['OwnedAbilityShards',7]])expected.Info[field]=Array(n).fill(true);
+    expected.Info.Coins=1000;expected.Info.ConsumableCounts[0]=99;
+    assert.deepEqual(JSON.parse(JSON.stringify(parseGvas(result.buffer).properties)),expected);
+    assert.deepEqual(input,before);assert.equal(result.changes.filter(e=>e.editKind==='unlock').length,33);
+    assert.deepEqual(buildEditedSave(result.buffer,targets.map(e=>({id:e.id,unlock:true}))).buffer,result.buffer);
+    const pages=buildSnapshot(readBloodstainedSave(result.buffer),{}).summary.find(g=>g.category==='classic2_pages');
+    assert.equal(pages.obtained,16);assert.equal(pages.total,16);
+    if(checksum)assert.deepEqual(createHash('md5').update(result.buffer.subarray(0,-16)).digest(),result.buffer.subarray(-16));
+  }
+  const input=classic2Fixture();
+  for(const request of [{id:'Classic2Page1',quantity:1},{id:'Classic2Page1',unlock:false},{id:'Classic2Attack1',unlock:true,quantity:1}])assert.throws(()=>buildEditedSave(input,[request]),/只支持/);
+  assert.throws(()=>buildEditedSave(input,[{id:'Classic2Page17',unlock:true}]),/未知/);
+  assert.throws(()=>buildEditedSave(input,[{id:'Classic2Page1',unlock:true},{id:'Classic2Page1',unlock:true}]),/重复/);
+  assert.throws(()=>readBloodstainedSave(classic2Fixture({pages:[true]})),/解锁结构/);
+  const missing=classic2Fixture({pages:null});
+  assert.equal(getEditCapabilities(readBloodstainedSave(missing)).entries.filter(e=>e.id.startsWith('Classic2Page')).length,0);
+  assert.throws(()=>buildEditedSave(missing,[{id:'Classic2Page1',unlock:true}]),/未知/);
+});
+
+test('Classic II destination edits preserve unrelated state across growing and shrinking names', () => {
+  const start='Levels/Region_1/Town01/Classic2_Region1_Town01',target='Levels/Region_10/DungeonEntrance_Final/Classic2_Region10_DungeonEntranceFinal';
+  for(const encoded of [true,false])for(const checksum of [true,false]){
+    const input=classic2Fixture({encoded,checksum,stageName:start,history:[start,target,'Levels/Cinematics/Intro/Classic2_Intro_Cinematic']});
+    const option=getEditCapabilities(readBloodstainedSave(input)).entries.find(e=>e.editKind==='destination');
+    assert.deepEqual(option.choices.map(c=>c.value),[start,target]);
+    const result=buildEditedSave(input,[{id:'Classic2Destination',destination:target},{id:'Classic2Coins',quantity:900},{id:'Classic2Page1',unlock:true}]);
+    const expected=JSON.parse(JSON.stringify(parseGvas(input).properties));
+    expected.Info.StageName=target;expected.Info.Coins=900;expected.Info.HasLogaethPage[0]=true;
+    assert.deepEqual(JSON.parse(JSON.stringify(parseGvas(result.buffer).properties)),expected);
+    assert.equal(buildSnapshot(readBloodstainedSave(result.buffer),{}).roomId,target);
+    const back=buildEditedSave(result.buffer,[{id:'Classic2Destination',destination:start}]);
+    assert.equal(readBloodstainedSave(back.buffer).info.roomId,start);
+    if(checksum)assert.deepEqual(createHash('md5').update(back.buffer.subarray(0,-16)).digest(),back.buffer.subarray(-16));
+    for(const destination of ['../System_Slot','Levels/Region_2/Map03/Classic2_Region2_Map03','Levels/Cinematics/Intro/Classic2_Intro_Cinematic'])assert.throws(()=>buildEditedSave(input,[{id:'Classic2Destination',destination}]),/只能选择/);
+    assert.throws(()=>buildEditedSave(input,[{id:'Classic2Destination',destination:target,quantity:1}]),/只能选择/);
+    assert.deepEqual(buildEditedSave(input,[{id:'Classic2Destination',destination:start}]).buffer,input);
   }
 });
